@@ -18,13 +18,8 @@ const root = path.resolve(import.meta.dirname, '..');
 const sidepanelCss = readFileSync(path.join(root, 'extension', 'sidepanel.css'), 'utf8');
 const sidepanelThemesCss = readFileSync(path.join(root, 'extension', 'sidepanel-themes.css'), 'utf8');
 const contextMenuCss = readFileSync(path.join(root, 'extension', 'context-menu-editor.css'), 'utf8');
-const appCss = readFileSync(path.join(root, 'extension', 'app.css'), 'utf8');
-const appParityCss = readFileSync(path.join(root, 'extension', 'app-parity.css'), 'utf8');
-const designTokensCss = readFileSync(path.join(root, 'extension', 'lib', 'design-tokens.css'), 'utf8');
-const fulltabThemesCss = readFileSync(path.join(root, 'extension', 'fulltab-themes.css'), 'utf8');
 
 const SIDE_PANEL_BUNDLE = [sidepanelCss, sidepanelThemesCss, contextMenuCss];
-const FULL_TAB_BUNDLE = [designTokensCss, appCss, appParityCss, fulltabThemesCss];
 
 const ACTION_PAIR = [
   'background: var(--hermes-primary-bg, var(--hermes-ink))',
@@ -171,8 +166,8 @@ function cssVariableNames(css) {
 // 1. which palettes are light?
 // ---------------------------------------------------------------------------
 
-const BUILT_IN_THEMES = ['nous', 'midnight', 'ember', 'mono', 'cyberpunk', 'slate', 'senter-space', 'aurora', 'solstice'];
-const LIGHT_THEMES = ['nous', 'midnight', 'ember', 'mono', 'cyberpunk', 'slate', 'senter-space', 'aurora', 'solstice'];
+const BUILT_IN_THEMES = ['nous', 'midnight', 'ember', 'mono', 'cyberpunk', 'slate', 'senter-space', 'aurora', 'solstice', 'everforest', 'classic', 'anti-nous'];
+const LIGHT_THEMES = ['nous', 'midnight', 'ember', 'mono', 'cyberpunk', 'slate', 'senter-space', 'aurora', 'solstice', 'everforest', 'classic', 'anti-nous'];
 
 function panelPalette(theme, mode) {
   return paletteFor(SIDE_PANEL_BUNDLE, theme, mode);
@@ -189,10 +184,13 @@ test('every built-in theme declares a light and a dark palette, and the paper to
       assert.ok(paper, `${theme}/${mode} should define --hermes-paper`);
       assert.ok(ink, `${theme}/${mode} should define --hermes-ink`);
       (luminance(paper) > 0.5 ? light : dark).push(theme);
-      assert.ok(contrast(paper, ink) >= 7, `${theme}/${mode} paper and ink should be a strong pair`);
+      // Everforest keeps its softer ink and Anti-Nous uses a bright signature red
+      // as its ink; both still meet AA (4.5:1).
+      const minimum = theme === 'everforest' || theme === 'anti-nous' ? 4.5 : 7;
+      assert.ok(contrast(paper, ink) >= minimum, `${theme}/${mode} paper and ink should be a readable pair`);
     }
   }
-  assert.deepEqual(light.sort(), [...LIGHT_THEMES].sort(), 'light palettes (paper luminance > 0.5) should be the nine light themes');
+  assert.deepEqual(light.sort(), [...LIGHT_THEMES].sort(), 'light palettes should match the built-in inventory');
   assert.equal(dark.length, BUILT_IN_THEMES.length, 'each theme should also resolve a dark palette');
 });
 
@@ -228,7 +226,7 @@ test('the outlined-inverted hover pair keeps >= 4.5:1 text contrast in every bui
 const BOUNDARY_PROPERTIES = ['border-color', 'border', 'box-shadow', 'outline', 'background-image'];
 
 test('no hover/focus rule paints a hardcoded white tile or overlay', () => {
-  for (const [label, css] of [['sidepanel.css', sidepanelCss], ['app.css', appCss]]) {
+  for (const [label, css] of [['sidepanel.css', sidepanelCss]]) {
     for (const rule of rules(css)) {
       if (!/:hover|:focus-visible/.test(rule.selector)) continue;
       const decls = declarations(rule.body);
@@ -243,7 +241,7 @@ test('no hover/focus rule paints a hardcoded white tile or overlay', () => {
 });
 
 test('a hover that repaints the body with the surface token must still draw a boundary', () => {
-  for (const [label, css] of [['sidepanel.css', sidepanelCss], ['app.css', appCss]]) {
+  for (const [label, css] of [['sidepanel.css', sidepanelCss]]) {
     for (const rule of rules(css)) {
       if (!/:hover|:focus-visible/.test(rule.selector)) continue;
       const decls = declarations(rule.body);
@@ -258,7 +256,6 @@ test('a hover that repaints the body with the surface token must still draw a bo
 test('hover/focus rules never reference an undefined theme token without a fallback', () => {
   for (const [label, css, bundle] of [
     ['sidepanel.css', sidepanelCss, SIDE_PANEL_BUNDLE],
-    ['app.css', appCss, FULL_TAB_BUNDLE],
   ]) {
     const defined = new Set();
     for (const part of bundle) for (const name of cssVariableNames(part)) defined.add(name);
@@ -287,14 +284,12 @@ const OUTLINED_INVERTED_SELECTORS = [
   '.settings-close-icon:hover',
   '.settings-close-icon:focus-visible',
   '.hero-dismiss:hover',
-  '.browser-control-dismiss:hover',
   '.settings-connection-test:hover',
   '#saveSettingsTopButton:hover',
   '.bot-mode-head-action:hover',
   '.marketplace-theme-search button:hover',
   '.marketplace-theme-card button:hover',
   '#textZoomPresetGrid [data-text-zoom-percent]:hover',
-  '.operation-toast button:hover',
   '.side-question-close:hover',
 ];
 
@@ -377,17 +372,4 @@ test('danger and missing-token hovers carry safe fallbacks instead of dead decla
   }
   const toast = ruleFor(sidepanelCss, '.operation-toast button:hover');
   assert.doesNotMatch(toast, /--hermes-line-subtle/, 'the toast hover should not depend on an undefined token');
-});
-
-test('the full tab carries the same token fallbacks and no hardcoded white hover', () => {
-  for (const selector of [
-    '.md-code-copy:hover',
-    '.custom-theme-card-actions button:hover',
-    '.marketplace-theme-card button:hover',
-    '.web-settings-dialog .marketplace-theme-search button:hover',
-  ]) {
-    const body = ruleFor(appCss, selector);
-    assert.match(body, /var\(--hermes-primary-bg, var\(--hermes-ink\)\)/, `${selector} should fall back to ink so the rule is never dead`);
-    assert.doesNotMatch(body, /#fff\b|255,\s*255,\s*255/, `${selector} must not paint a hardcoded white`);
-  }
 });

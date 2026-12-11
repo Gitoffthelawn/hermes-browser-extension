@@ -36,8 +36,53 @@ test('right-click background turn resolves target before final consent refresh a
 test('Browser-origin live-tab turns explicitly forbid isolated automation substitution', () => {
   assert.match(common, /browser_control\.isolated_fallback = forbidden/);
   assert.match(common, /Never substitute Chrome DevTools, Browser Use, Playwright, computer use, an isolated QA browser, or another browser profile/);
-  assert.match(common, /Tab not found in your browser/);
+  // Control-off and chat-only turns must not be told to answer "Tab not found".
+  assert.doesNotMatch(common, /Tab not found in your browser/);
   assert.match(sidepanel, /isolatedFallback: 'forbidden'/);
+});
+
+test('system prompt gives state-aware guidance for ready, not_requested and unavailable control', () => {
+  assert.match(common, /browser_control\.state = "ready"/);
+  assert.match(common, /do not call browser_navigate for it/);
+  assert.match(common, /refs in browser_control\.control_snapshot/);
+  assert.match(common, /do not need browser_snapshot after an action/);
+  assert.match(common, /browser_control\.availability = "not_requested"/);
+  assert.match(common, /press Attach in Hermes Control/);
+  assert.match(common, /browser_control\.availability = "unavailable"/);
+});
+
+test('turn preparation asks the worker for the control snapshot and marks control-off turns not requested', () => {
+  const resolve = sidepanel.match(/async function resolveBrowserControlForTurn\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(resolve, /HERMES_CONTROLLER_PREPARE_TURN/);
+  assert.match(resolve, /availability: 'not_requested'/);
+  assert.match(resolve, /reason: 'chat_only'/);
+  assert.match(resolve, /reason: 'control_off'/);
+  assert.ok(resolve.indexOf("reason: 'control_off'") < resolve.indexOf('browserControlCandidate({ context, scope })'));
+});
+
+test('a chat turn tells the worker which chat it is, so control is ready only for that chat', () => {
+  const ask = sidepanel.match(/async function askHermes\([\s\S]*?\n\}/)?.[0] || '';
+  const resolve = sidepanel.match(/async function resolveBrowserControlForTurn\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(ask, /resolveBrowserControlForTurn\(\{ context, scope: turnContextScope, sessionId: runSessionId \}\)/);
+  assert.match(resolve, /\{ \.\.\.candidate, sessionId: turnSessionId \}/);
+});
+
+test('a right-click background task tells the worker the chat it just created, so control is ready for that chat', () => {
+  const runner = sidepanel.match(/async function runInlineDraftInBackground\([\s\S]*?\n\}/)?.[0] || '';
+  const route = sidepanel.match(/async function executeContextMenuRequest\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(runner, /await resolvePrompt\(session\)/);
+  assert.match(route, /async \(session\) => \{[\s\S]*?resolveBrowserControlForTurn\(\{[^}]*sessionId: session\.id/);
+});
+
+test('a failed attach gives the just-acquired lease back', () => {
+  const attach = sidepanel.match(/async function attachBrowserControlToCurrentTab\([\s\S]*?\n\}/)?.[0] || '';
+  const acquireIndex = attach.indexOf('HERMES_CONTROLLER_LEASE_ACQUIRE');
+  const catchIndex = attach.indexOf('} catch (error) {', acquireIndex);
+  assert.ok(catchIndex > acquireIndex);
+  const rollback = attach.slice(catchIndex, attach.indexOf('throw error;', catchIndex));
+  assert.match(rollback, /HERMES_CONTROLLER_LEASE_RELEASE/);
+  assert.match(rollback, /resolvedReplacement\.acquire\.tabIds/);
+  assert.match(attach, /t\('browser_control\.attach_not_ready'\)/);
 });
 
 test('service worker rechecks the candidate tab through the live browser API', () => {
@@ -65,18 +110,19 @@ test('Attach this tab replaces stale this-tab leases and proves the exact target
   assert.match(attach, /availability !== 'available'/);
   assert.match(attach, /leaseOwned !== true/);
   assert.match(sidepanelHtml, /id="browserControlAttachButton"/);
-  assert.match(sidepanel, /els\.browserControlAttachButton\.hidden = !\(view\.canAttach \|\| stripTabAttached\)/);
-  // The strip button toggles: Attach when the tab is unattached, Detach when this tab holds a lease.
-  assert.match(sidepanel, /stripToggleMode/);
-  assert.match(sidepanel, /dataset\.mode === 'detach'/);
+  assert.match(sidepanel, /els\.browserControlAttachButton\.hidden = !view\.canAttach/);
+  // Attach only attaches; turning off is a separate action, never the close button.
+  assert.match(sidepanelHtml, /id="browserControlOffButton"/);
+  assert.match(sidepanel, /\[els\.browserControlDetachButton, els\.browserControlOffButton\]/);
+  assert.doesNotMatch(sidepanel, /dataset\.mode === 'detach'/);
 });
 
 test('enable and attach fail closed with a session-first message when no Hermes session exists', () => {
   const enable = sidepanel.match(/async function enableBrowserControl\([\s\S]*?\n\}/)?.[0] || '';
   const attach = sidepanel.match(/async function attachBrowserControlToCurrentTab\([\s\S]*?\n\}/)?.[0] || '';
-  assert.match(enable, /Start or select a Hermes session before enabling control/);
+  assert.match(enable, /t\('browser_control\.error_session_enable'\)/);
   assert.match(attach, /missing_session/);
-  assert.match(attach, /Start or select a Hermes session, then attach this tab/);
+  assert.match(attach, /t\('browser_control\.error_session_attach'\)/);
 });
 
 test('unconfigured startup screen offers one-click pairing and test connection pairs when available', () => {

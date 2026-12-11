@@ -75,15 +75,18 @@ function metadataForProfile(profile) {
   const botMeta = asObject(uiMeta['hermes-bots']);
   const revisions = asObject(profile.ui_meta_revisions);
   const image = typeof botMeta.image === 'string' ? botMeta.image.trim() : '';
-  return {
-    title: clean(botMeta.title || profile.title),
-    // Desktop persists image as a data URL; keep the HBE avatar envelope that
-    // the renderers already consume while accepting the canonical field.
-    avatar: image
-      ? { image }
-      : botMeta.avatar && typeof botMeta.avatar === 'object' ? botMeta.avatar : null,
-    revision: Math.max(0, Math.floor(finiteNumber(revisions['hermes-bots'], 0))),
-  };
+    return {
+      title: clean(botMeta.title || profile.title),
+      // Desktop persists image as a data URL; keep the HBE avatar envelope that
+      // the renderers already consume while accepting the canonical field.
+      avatar: image
+        ? { image }
+        : botMeta.avatar && typeof botMeta.avatar === 'object' ? botMeta.avatar : null,
+      // Classic shape selections the desktop picker writes (shape + color).
+      shape: clean(botMeta.shape),
+      color: clean(botMeta.color),
+      revision: Math.max(0, Math.floor(finiteNumber(revisions['hermes-bots'], 0))),
+    };
 }
 
 export function botModeRouteKey({ connectionId = '', gatewayUrl = '', transport = '', profile = '' } = {}) {
@@ -173,8 +176,10 @@ export function normalizeBotProfileList(payload = {}, {
       model: clean(profile.model),
       skillCount: Math.max(0, Math.floor(finiteNumber(profile.skill_count ?? profile.skillCount, 0))),
       hasAvatar: profile.has_avatar === true,
-      avatar: meta.avatar,
-      metadataRevision: meta.revision,
+            avatar: meta.avatar,
+            shape: meta.shape,
+            color: meta.color,
+            metadataRevision: meta.revision,
       canonical,
       preview: previewText,
       lastActive,
@@ -298,7 +303,15 @@ function normalizeGroupChatMessages(value) {
 }
 
 export function groupProjectionMessagesForDisplay(row = {}) {
-  return normalizeGroupChatMessages(asObject(row).messages)
+  const raw = Array.isArray(asObject(row).messages) ? asObject(row).messages : [];
+  // Display-only room events (per-room model-change lines) are never part of
+  // the shared projection; drop them before normalization.
+  const projected = raw.filter((message) => {
+    const entry = asObject(message);
+    const kind = clean(entry.kind || entry.display_kind).toLowerCase();
+    return kind !== 'room-event' && kind !== 'room_event' && clean(entry.role).toLowerCase() !== 'system';
+  });
+  return normalizeGroupChatMessages(projected)
     .map((message) => ({
       role: message.from.kind === 'user' ? 'user' : 'assistant',
       content: message.text,
@@ -307,6 +320,9 @@ export function groupProjectionMessagesForDisplay(row = {}) {
       // labels are already normalized (never "default") by the normalizer.
       thread: message.thread,
       roleLabel: message.from.kind === 'user' ? message.from.name : capitalizeMemberName(message.from.name),
+      // The additive speaker is the real profile name (identity header / B1).
+      // User rows carry none.
+      ...(message.from.kind === 'user' ? {} : { speaker: message.from.name }),
     }));
 }
 
@@ -366,6 +382,20 @@ export function groupThreadMenuEntries(row = {}) {
       lastActive: thread.latestAt,
     };
   });
+}
+
+// Leaving Bot Mode while a group room is mid-reply must not wait out the
+// typing loop or abort it. The room keeps running detached; a solo Bot Chat
+// turn still owns the writer and stays blocked.
+export function botModeLeaveDecision({
+  engaged = false,
+  groupTurnLive = false,
+  canLeave = true,
+} = {}) {
+  if (!engaged) return { action: 'noop' };
+  if (groupTurnLive) return { action: 'detach-group' };
+  if (!canLeave) return { action: 'blocked' };
+  return { action: 'leave' };
 }
 
 export function botModeExitStateForRegularSession(settings = {}, fallbackProfile = '') {

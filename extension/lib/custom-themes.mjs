@@ -276,7 +276,7 @@ export function validateThemeDocument(candidate) {
 export function normalizeThemeDocument(candidate) {
   const result = validateThemeDocument(candidate);
   if (result.valid) return result.document;
-  const error = new TypeError('Invalid Hermes Browser theme document');
+  const error = new TypeError('Invalid Hermes Browser Extension theme document');
   error.code = 'invalid-theme-document';
   error.validationErrors = result.errors;
   throw error;
@@ -336,6 +336,10 @@ export function themeCssVariables(palette) {
 export function customThemePaletteForMode(document, resolvedMode) {
   if (!document || typeof document !== 'object') return null;
   return resolvedMode === 'dark' && document.darkColors ? document.darkColors : document.colors;
+}
+
+export function customThemeEffectiveMode(document, resolvedMode) {
+  return resolvedMode === 'dark' && document && !document.darkColors ? 'light' : resolvedMode;
 }
 
 export function customThemeSelection(id, records = []) {

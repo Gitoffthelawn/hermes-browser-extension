@@ -24,9 +24,11 @@ tmp/
 
 # Private backups and local secrets
 backups/
+/dist.pem
 .env
 .env.*
 *.bak
+extension/assets/fonts/google/Smokum-400.woff2
 
 # Logs
 *.log

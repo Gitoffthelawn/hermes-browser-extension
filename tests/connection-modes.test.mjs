@@ -28,7 +28,7 @@ const sidepanelHtmlSource = readFileSync(new URL('../extension/sidepanel.html', 
 
 test('connection modes expose Desktop-aligned product choices', () => {
   assert.deepEqual(CONNECTION_MODES.map((mode) => mode.value), ['local', 'cloud', 'remote']);
-  assert.equal(CONNECTION_MODES.find((mode) => mode.value === 'cloud')?.label, 'Hermes Cloud Preview');
+  assert.equal(CONNECTION_MODES.find((mode) => mode.value === 'cloud')?.label, 'Hermes Cloud');
   assert.equal(normalizeConnectionMode('CLOUD'), 'cloud');
   assert.equal(normalizeConnectionMode('bogus'), 'local');
   const freshInstall = migrateConnectionSettings({});
@@ -170,15 +170,68 @@ test('automatic API pairing is loopback-only and enforced by the side-panel conn
   }), false);
   const connectBody = sidepanelSource.match(/async function connectApiWithPairing\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
   assert.match(connectBody, /automaticApiPairingAllowed\(settings\)/);
-  assert.match(connectBody, /Automatic pairing is available only for a loopback Local gateway/);
+  assert.match(connectBody, /t\('connect\.status\.loopback_only'\)/, 'the refusal is said from the catalog');
+  const english = readFileSync(new URL('../extension/lib/locales/en.mjs', import.meta.url), 'utf8');
+  assert.match(english, /"connect\.status\.loopback_only": "Automatic pairing is available only for a loopback Local gateway\./);
+});
+
+test('testConnection does not resume after cancellation during gateway rule sync', () => {
+  const testBody = sidepanelSource.match(/async function testConnection\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
+  const beginIdx = testBody.indexOf('connectionController.begin');
+  const syncIdx = testBody.indexOf('await syncGatewayOriginRule()');
+  assert.ok(beginIdx >= 0 && syncIdx > beginIdx, 'the test attempt must begin before the worker rule sync');
+  assert.match(
+    testBody,
+    /await syncGatewayOriginRule\(\);\s*if \(!connectionController\.isCurrent\(generation\)\)/,
+    'changing connection mode during sync must not let Test connection continue',
+  );
+});
+
+test('a canceled Connect attempt must not unlock connectButton while a newer attempt runs', () => {
+  const connectFn = sidepanelSource.match(/async function connectApiWithPairing\(\) \{[\s\S]*?\n\}\n\nasync function fallbackSessionChat/)?.[0] || '';
+  assert.match(
+    connectFn,
+    /} finally \{[\s\S]*?if \(connectionController\.isCurrent\(generation\)\) \{[\s\S]*?els\.connectButton\.disabled = false/,
+    'completion cleanup must touch connectButton only for the current attempt',
+  );
+  assert.doesNotMatch(
+    connectFn,
+    /if \(!connectionController\.isCurrent\(generation\)\) \{[\s\S]{0,120}els\.connectButton\.disabled = false/,
+    'a stale attempt must not re-enable connectButton',
+  );
+  assert.match(
+    sidepanelSource,
+    /function applyConnectionMode\([\s\S]{0,900}connectionController\.cancel\('connection settings changed'\)[\s\S]{0,400}resetConnectButtonIdle\(\)/,
+    'canceled Connect UI resets where connection mode changes',
+  );
+});
+
+test('saveSettingsFromForm resets Connect when Save cancels a pairing attempt', () => {
+  const save = sidepanelSource.match(/async function saveSettingsFromForm\([\s\S]*?const writeSettingsRecord = async/)?.[0] || '';
+  assert.match(
+    save,
+    /if \(connectionChanged\) \{[\s\S]*?connectionController\.cancel\('connection settings changed'\)[\s\S]*?resetConnectButtonIdle\(\)/,
+    'saving a different gateway address must unlock Connect after cancel',
+  );
+});
+
+test('connectApiWithPairing does not resume after cancellation during gateway rule sync', () => {
+  assert.match(
+    sidepanelSource,
+    /async function connectApiWithPairing\(\) \{[\s\S]{0,1600}await syncGatewayOriginRule\(\{ pendingGatewayUrl: pairingPendingUrl, pendingGatewayRegistrationId: pairingRegistrationId \}\);\s*if \(!connectionController\.isCurrent\(generation\)\) return;/,
+    'changing connection mode during sync must not let pairing continue',
+  );
+  assert.match(sidepanelSource, /releasePendingGatewayRegistrationId: pairingRegistrationId/, 'pairing releases only its own registration when the attempt ends');
 });
 
 test('a completed pairing rebinds the controller instead of leaving it on stale settings', () => {
   const pairingBody = sidepanelSource.match(/async function connectApiWithPairing\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
   assert.match(pairingBody, /tokenSource = 'pairing'/, 'the pairing success path must persist the token');
+  assert.match(pairingBody, /syncActiveSavedConnection\(settings\)/, 'pairing must refresh the active saved connection before pack');
+  assert.match(pairingBody, /persistHermesBrowserSettings\(settings\)/, 'pairing must pack the new credential into the sidecar');
   assert.match(pairingBody, /HERMES_CONTROLLER_SETTINGS_REFRESH/, 'the pairing success path must rebind the controller');
   assert.ok(
-    pairingBody.indexOf("tokenSource = 'pairing'") < pairingBody.indexOf('HERMES_CONTROLLER_SETTINGS_REFRESH'),
+    pairingBody.indexOf('persistHermesBrowserSettings(settings)') < pairingBody.indexOf('HERMES_CONTROLLER_SETTINGS_REFRESH'),
     'the controller refresh must follow the stored token',
   );
 });
@@ -187,8 +240,13 @@ test('creating the browser session never reuses the colliding default title', ()
   const ensureBody = sidepanelSource.match(/async function ensureHermesSession\(\) \{([\s\S]*?)\n\}/)?.[1] || '';
   assert.match(ensureBody, /isDefaultBrowserSessionTitle\(settings\.sessionTitle\)/, 'the default title must be detected before the create');
   assert.match(ensureBody, /makeBrowserSessionTitle\(\)/);
+  // The GET/POST sequence is shared with session-materialization.mjs. The side
+  // panel mints the unique title in its pre-create hook, and the module runs
+  // that hook after the lookup and before the create POST.
+  assert.match(ensureBody, /beforeCreate:\s*async \(\) => \{[\s\S]*?makeBrowserSessionTitle\(\)/);
+  const materialization = readFileSync(new URL('../extension/lib/session-materialization.mjs', import.meta.url), 'utf8');
   assert.ok(
-    ensureBody.indexOf('makeBrowserSessionTitle()') < ensureBody.indexOf("apiFetch('/api/sessions'"),
+    materialization.indexOf('await beforeCreate()') < materialization.indexOf("apiFetch('/api/sessions'"),
     'a unique title must be minted before the create POST',
   );
 });
@@ -271,6 +329,21 @@ test('clearing an API token falls back to ticket-based dashboard transport for r
   assert.equal(legacyRemoteApi.connectionMode, 'remote');
   assert.equal(legacyRemoteApi.connectionTransport, CONNECTION_TRANSPORTS.REMOTE_DASHBOARD);
   assert.equal(legacyRemoteApi.gatewayMode, 'remote-dashboard');
+});
+
+test('clearing the stored token also drops the legacy agentToken credential', () => {
+  const cleared = connectionSettingsAfterTokenClear({
+    connectionSchemaVersion: CONNECTION_SCHEMA_VERSION,
+    connectionMode: 'remote',
+    connectionTransport: CONNECTION_TRANSPORTS.REMOTE_API,
+    apiKey: 'current-token',
+    agentToken: 'legacy-token',
+  });
+  assert.equal(cleared.apiKey, '');
+  assert.equal(cleared.agentToken, '');
+  // The side panel merges the result over stored settings, so the key must be
+  // present (empty) rather than simply omitted.
+  assert.equal(JSON.stringify({ agentToken: 'legacy-token', ...cleared }).includes('legacy-token'), false);
 });
 
 test('clearStoredToken applies the post-clear transport fallback and re-runs readiness on transport change', () => {

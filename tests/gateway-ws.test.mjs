@@ -6,12 +6,15 @@ import {
   buildDashboardWsEndpoint,
   buildDashboardWsUrl,
   buildDashboardWsUrlWithCredential,
+  buildSessionListParams,
   buildSessionModelSwitchRequest,
   classifyGatewayFrame,
+  connectGatewayWithTicket,
   createGatewayClient,
   establishGatewaySession,
   gatewayWebSocketProtocols,
   normalizeGatewayHistoryMessages,
+  promptSubmitParamsFor,
   remoteSessionIdentity,
   remoteStoredSessionIdForGateway,
   runtimeModelFromSessionStatus,
@@ -112,6 +115,53 @@ test('gateway controller admission uses a credential-free endpoint and ticket su
   FakeWebSocket.last._open();
   FakeWebSocket.last._message({ method: 'event', params: { type: 'gateway.ready', payload: {} } });
   await connecting;
+});
+
+test('dashboard tickets are offered in Sec-WebSocket-Protocol, not in the URL', async () => {
+  const client = createGatewayClient({ WebSocketImpl: FakeWebSocket });
+  const connecting = connectGatewayWithTicket(client, 'https://dashboard.example/hermes', 'ticket-fixture');
+  assert.equal(FakeWebSocket.last.url, 'wss://dashboard.example/hermes/api/ws');
+  assert.equal(FakeWebSocket.last.url.includes('ticket'), false);
+  assert.deepEqual(FakeWebSocket.last.protocols, ['hermes-gateway-v1', 'hermes-gateway-ticket.ticket-fixture']);
+  FakeWebSocket.last._open();
+  FakeWebSocket.last._message({ method: 'event', params: { type: 'gateway.ready', payload: {} } });
+  await connecting;
+});
+
+test('an older dashboard that refuses the subprotocol handshake gets the query ticket once', async () => {
+  const sockets = [];
+  class Recording extends FakeWebSocket {
+    constructor(url, protocols) {
+      super(url, protocols);
+      sockets.push(this);
+    }
+  }
+  const client = createGatewayClient({ WebSocketImpl: Recording });
+  const connecting = connectGatewayWithTicket(client, 'http://127.0.0.1:9119', 'old-ticket');
+  assert.equal(sockets.length, 1);
+  sockets[0]._emit('close', { code: 1006 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(sockets.length, 2);
+  assert.equal(sockets[1].url, 'ws://127.0.0.1:9119/api/ws?ticket=old-ticket');
+  sockets[1]._open();
+  sockets[1]._message({ method: 'event', params: { type: 'gateway.ready', payload: {} } });
+  await connecting;
+});
+
+test('a failure after the socket opened is not retried with the ticket in the URL', async () => {
+  const sockets = [];
+  class Recording extends FakeWebSocket {
+    constructor(url, protocols) {
+      super(url, protocols);
+      sockets.push(this);
+    }
+  }
+  const client = createGatewayClient({ WebSocketImpl: Recording });
+  const connecting = connectGatewayWithTicket(client, 'http://127.0.0.1:9119', 'spent-ticket');
+  sockets[0]._open();
+  sockets[0]._emit('close', { code: 4401, reason: 'ticket_invalid' });
+  await assert.rejects(connecting, /code 4401/);
+  assert.equal(sockets.length, 1);
 });
 
 test('loopback dashboard WebSockets use the injected session token instead of an OAuth ticket', () => {
@@ -242,7 +292,7 @@ test('gateway session reconnect resumes the durable id and routes follow-up RPCs
     id: createFrame.id,
     result: { session_id: 'live-A', stored_session_id: 'stored-A' },
   });
-  assert.deepEqual(await creating, { action: 'created', liveId: 'live-A', storedId: 'stored-A', profile: '' });
+  assert.deepEqual(await creating, { action: 'created', liveId: 'live-A', storedId: 'stored-A', profile: '', runtime: null });
 
   first.close();
 
@@ -268,7 +318,7 @@ test('gateway session reconnect resumes the durable id and routes follow-up RPCs
     id: resumeFrame.id,
     result: { session_id: 'live-B', resumed: 'stored-A', session_key: 'stored-A' },
   });
-  assert.deepEqual(await resuming, { action: 'resumed', liveId: 'live-B', storedId: 'stored-A', profile: '' });
+  assert.deepEqual(await resuming, { action: 'resumed', liveId: 'live-B', storedId: 'stored-A', profile: '', runtime: null });
 
   const followUp = second.request(WS_METHODS.sessionHistory, { session_id: 'live-B' });
   const historyFrame = JSON.parse(FakeWebSocket.last.sent.at(-1));
@@ -285,14 +335,9 @@ test('sidepanel reconnect wiring persists the durable id and resumes only on the
   assert.match(source, /connection\.wsStoredSessionId\s*=\s*storedId/);
 });
 
-test('both Browser surfaces normalize Cloud history before rendering it', () => {
-  const appSource = readFileSync(new URL('../extension/app.js', import.meta.url), 'utf8');
+test('the side panel normalizes Cloud history before rendering it', () => {
   const sidepanelSource = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
 
-  assert.match(
-    appSource,
-    /function dashboardHistoryMessages\(payload = \{\}\) \{\s*return normalizeGatewayHistoryMessages\(payload\);\s*\}/,
-  );
   assert.match(
     sidepanelSource,
     /const contextMessages = normalizeGatewayHistoryMessages\(result\)[\s\S]*?content: message\.content/,
@@ -402,4 +447,27 @@ test('gateway client rejects pending requests when the socket closes', async () 
   const pending = client.request('session.list', {});
   FakeWebSocket.last.close();
   await assert.rejects(pending, /closed/i);
+});
+
+test('session.list params match the upstream SessionListParams contract (no offset)', () => {
+  assert.deepEqual(buildSessionListParams({ limit: 200, profile: 'work' }), { limit: 200, profile: 'work' });
+  assert.deepEqual(buildSessionListParams({ profile: undefined }), { limit: 200, profile: '' });
+  const allowed = new Set(['profile', 'title', 'limit', 'include_hidden']);
+  for (const key of Object.keys(buildSessionListParams({ limit: 5, profile: 'p' }))) assert.ok(allowed.has(key), `${key} is not an upstream session.list field`);
+});
+
+test('prompt.submit on a session authority carries a submission id and no display_text', () => {
+  const authority = { readyPayload: { session_authority: true } };
+  const params = promptSubmitParamsFor(authority, { session_id: 's1', text: 'full prompt', display_text: 'typed', surface: 'voice-live' }, 'turn-1');
+  assert.deepEqual(params, { session_id: 's1', text: 'full prompt', surface: 'voice-live', submission_id: 'turn-1' });
+  const minted = promptSubmitParamsFor(authority, { session_id: 's1', text: 'hi' });
+  assert.equal(typeof minted.submission_id, 'string');
+  assert.ok(minted.submission_id.length > 0, 'a submit with no id given still gets one');
+  assert.equal(promptSubmitParamsFor(authority, { session_id: 's1', text: 'hi', submission_id: 'kept' }, 'other').submission_id, 'kept');
+});
+
+test('prompt.submit on a legacy dashboard socket is sent unchanged', () => {
+  const params = { session_id: 's1', text: 'full prompt', display_text: 'typed' };
+  assert.equal(promptSubmitParamsFor({ readyPayload: {} }, params, 'turn-1'), params);
+  assert.equal(promptSubmitParamsFor(null, params, 'turn-1'), params);
 });

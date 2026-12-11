@@ -201,7 +201,7 @@ test('sidepanel replays stored history without emptying canonical messages betwe
   const renderer = source.match(/function renderMessagesFromStorage\(\) \{[\s\S]*?\n\}/)?.[0] || '';
 
   assert.match(renderer, /els\.messages\.innerHTML = '';/);
-  assert.match(renderer, /for \(const message of browserDisplayMessages\((?:visibleMessages|messages)\)\) \{/);
+  assert.match(renderer, /for \(const message of groupToolHistoryMessages\(sessionToolDisplayMessages\((?:visibleMessages|messages)\)\)\) \{/);
   assert.match(renderer, /if \(isDelegationCompletionMarkerMessage\(message\)\) continue;/);
   // Replay keeps roleLabel pass-through (group projection author labels).
   assert.match(renderer, /addMessage\(message\.role, message\.content, \{[\s\S]*?persist: false[\s\S]*?attachments: message\.attachments \|\| null[\s\S]*?\}\);/);
@@ -295,12 +295,10 @@ test('messageDisplayText renders only typed BCP v2 human_input and rejects looka
   assert.equal(common.messageDisplayText('user', lookalike), lookalike);
 });
 
-test('sidepanel and Hermes Web share the display-only Browser request formatter', () => {
+test('sidepanel uses the display-only Browser request formatter', () => {
   const sidepanel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  const web = readFileSync(new URL('../extension/app.js', import.meta.url), 'utf8');
 
   assert.match(sidepanel, /messageDisplayText\(role, content \|\| ''\)/);
-  assert.match(web, /messageDisplayText\(role, rawText\)/);
 });
 
 test('requiresForeignSessionConfirmation protects only unapproved non-Browser sessions', () => {
@@ -394,7 +392,7 @@ test('startup exposes one-click connection testing and Cloud reconnect uses the 
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
 
   assert.match(html, /id="settingsButton"[\s\S]*id="startupTestConnectionButton"/);
-  assert.match(html, /id="startupTestConnectionButton"[^>]*>\s*TEST CONNECTION\s*</);
+  assert.match(html, /id="startupTestConnectionButton"[^>]*><svg[^>]*data-icon="cellular-signal-3"[\s\S]*?<span class="settings-connection-test-label sr-only"[^>]*>TEST CONNECTION<\/span><\/button>/);
   assert.match(css, /body\.startup-active \.startup-actions #startupTestConnectionButton/);
   assert.doesNotMatch(css, /--startup-settings-top/);
   assert.match(source, /startupTestConnectionButton:\s*\$\('#startupTestConnectionButton'\)/);
@@ -407,57 +405,18 @@ test('startup exposes one-click connection testing and Cloud reconnect uses the 
   assert.doesNotMatch(source, /Open the signed-in Hermes Cloud agent in the active tab, then choose Connect to Hermes/);
 });
 
-test('Hey Hermes hands one exactly-once wake turn to both Browser surfaces through their existing prompt seams', () => {
+test('Hey Hermes hands one exactly-once wake turn to the side panel through its existing prompt seam', () => {
   const sidepanelHtml = readFileSync(new URL('../extension/sidepanel.html', import.meta.url), 'utf8');
   const sidepanel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  const webHtml = readFileSync(new URL('../extension/app.html', import.meta.url), 'utf8');
-  const web = readFileSync(new URL('../extension/app.js', import.meta.url), 'utf8');
 
   assert.match(sidepanelHtml, /id="wakeButton"/);
   assert.match(sidepanel, /consumeWakeTurn\(message\.turn\)/);
   assert.match(sidepanel, /WAKE_MESSAGES\.turnReply/);
-  assert.match(webHtml, /id="wakeButton"/);
-  assert.match(web, /WAKE_MESSAGES/);
-  assert.match(web, /WAKE_STORAGE_KEYS/);
-  assert.match(web, /async function consumeWakeTurn/);
-  assert.match(web, /await sendPrompt\(text\)/);
-  assert.match(web, /WAKE_MESSAGES\.turnReply/);
-  assert.match(web, /changes\[WAKE_STORAGE_KEYS\.turn\]/);
-  assert.match(web, /if \(!wakeTurnIsFresh\(turn\)\) \{\s*await browserApi\.storage\.local\.remove\(WAKE_STORAGE_KEYS\.turn\);/);
-});
-
-test('Hermes Web Cloud handoff uses the same signed-in dashboard ticket transport instead of a read-only dead end', () => {
-  const source = readFileSync(new URL('../extension/app.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /Live dashboard handoff is next/);
-  assert.match(source, /mintWsTicket/);
-  assert.match(source, /isTrustedDashboardOrigin/);
-  assert.match(source, /isTrustedDashboardOrigin\(settings\.trustedDashboardOrigin, desiredOrigin\)/);
-  assert.match(source, /dashboardConnection\?\.origin === desiredOrigin/);
-  assert.match(source, /Number\(dashboardConnection\?\.tabId\) === tabId/);
-  assert.match(source, /createGatewayClient/);
-  assert.match(source, /establishGatewaySession/);
-  assert.match(source, /WS_METHODS\.sessionList/);
-  assert.match(source, /WS_METHODS\.promptSubmit/);
-  const establish = source.match(/async function establishDashboardSession[\s\S]*?\n\}/)?.[0] || '';
-  assert.ok(establish.indexOf('buildSessionModelSwitchRequest') < establish.indexOf('WS_METHODS.sessionStatus'), 'Hermes Web must apply the selected session model before acknowledging and persisting runtime truth');
-  const select = source.match(/async function selectModel[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(select, /usesDashboardTicketTransport\(\)/);
-  assert.ok(select.indexOf('buildSessionModelSwitchRequest') < select.indexOf('WS_METHODS.sessionStatus'));
-  assert.match(select, /cloudSwitchAccepted = true/);
-  assert.match(select, /if \(cloudSwitchAccepted\)[\s\S]*Cloud model rollback/);
-  assert.match(source, /const forThisSession = \(event\) => matchesDashboardSessionEvent\(event, sessionIds\);/);
-  assert.match(source, /WS_EVENTS\.error, \(event\) => \{\s*if \(!forThisSession\(event\)\) return;/);
-  assert.match(source, /let dashboardTurnSessionId = '';/);
-  assert.match(source, /sessionHistory, \{ session_id: dashboardTurnSessionId \}/);
-  assert.doesNotMatch(source, /sessionHistory, \{ session_id: dashboardLiveSessionId \}/);
-  assert.match(source, /dashboardLiveSessionId = '';/);
-  assert.match(source, /if \(!dashboardLiveSessionId\) await establishDashboardSession\(activeSessionId\);/);
-  assert.match(source, /settings = \{ \.\.\.settings, webSessionId: activeSessionId, webSessionTitle: title \};/);
 });
 
 test('saving unrelated settings preserves an explicit browser-local wake preference', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  const saveSettings = source.match(/async function saveSettingsFromForm\(\)[\s\S]*?\n\}/)?.[0] || '';
+  const saveSettings = source.match(/async function saveSettingsFromForm\([^)]*\)[\s\S]*?\n\}/)?.[0] || '';
   assert.match(saveSettings, /wakeWordPreferNative:\s*settings\.wakeWordPreferNative !== false/);
   assert.doesNotMatch(saveSettings, /wakeWordPreferNative:\s*true/);
 });
@@ -595,14 +554,15 @@ test('redactSensitiveText masks provider token shapes and quoted secret values',
   const quotedSecret = ['abc', '123', 'def', '456'].join('');
   const jsonOutput = redactSensitiveText(`{"api_key": "${quotedSecret}"}`);
   assert.doesNotMatch(jsonOutput, new RegExp(quotedSecret));
-  assert.match(jsonOutput, /api_key=\[REDACTED_SECRET\]/);
+  assert.equal(jsonOutput, '{"api_key": "[REDACTED_SECRET]"}');
 
   const compoundOutput = redactSensitiveText(`{"client_secret":"${quotedSecret}","aws_secret_access_key":"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY","refresh_token":"refresh-${quotedSecret}"}`);
   assert.doesNotMatch(compoundOutput, /wJalrXUtnFEMI/);
   assert.doesNotMatch(compoundOutput, /refresh-abc123/);
-  assert.match(compoundOutput, /client_secret=\[REDACTED_SECRET\]/);
-  assert.match(compoundOutput, /aws_secret_access_key=\[REDACTED_SECRET\]/);
-  assert.match(compoundOutput, /refresh_token=\[REDACTED_SECRET\]/);
+  assert.match(compoundOutput, /"client_secret":"\[REDACTED_SECRET\]"/);
+  assert.match(compoundOutput, /"aws_secret_access_key":"\[REDACTED_SECRET\]"/);
+  assert.match(compoundOutput, /"refresh_token":"\[REDACTED_SECRET\]"/);
+  assert.doesNotThrow(() => JSON.parse(compoundOutput), 'quoted JSON must keep its shape');
 
   assert.equal(redactSensitiveText('The quick brown fox jumps over the lazy dog.'), 'The quick brown fox jumps over the lazy dog.');
 });
@@ -699,14 +659,16 @@ test('pairingFailureMessage explains a missing pairing route instead of a bare 4
   assert.equal(pairingFailureMessage(503, {}), 'Pairing failed (503)');
 });
 
-test('gateway diagnostics classify upstream runtime, auth, CORS, and missing route failures', () => {
+test('gateway diagnostics classify server runtime, auth, CORS, and missing route failures', () => {
   const upstream = classifyGatewayError(new Error("int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"));
-  assert.equal(upstream.kind, 'upstream-runtime');
+  assert.equal(upstream.kind, 'server-runtime');
   assert.equal(upstream.probeStatus, 'degraded');
-  assert.match(upstream.title, /runtime exception/i);
-  assert.match(upstream.detail, /upstream Hermes Agent/i);
-  assert.match(upstream.detail, /computer_use/i);
-  assert.match(upstream.userMessage, /gateway traceback/i);
+  assert.equal(upstream.serverReachable, true);
+  assert.match(upstream.title, /runtime failure/i);
+  assert.match(upstream.detail, /gateway is running/i);
+  assert.match(upstream.detail, /gateway log/i);
+  assert.doesNotMatch(upstream.detail, /computer_use|cua-driver/i);
+  assert.doesNotMatch(upstream.userMessage, /traceback|NoneType/i);
   assert.doesNotMatch(upstream.userMessage, /api\/model\/options/i);
 
   const auth = classifyGatewayError('401: Unauthorized');
@@ -746,9 +708,17 @@ test('remote gateway diagnostic detects dashboard SSO, API auth, and CORS setup 
   const cors = classifyRemoteGatewaySetup({
     url: 'http://tailnet-host:8642',
     error: 'TypeError: Failed to fetch because CORS origin is blocked',
+    origin: 'moz-extension://8c1f',
   });
   assert.equal(cors.kind, 'cors');
   assert.match(cors.detail, /API_SERVER_CORS_ORIGINS/);
+  assert.match(cors.detail, /Add moz-extension:\/\/8c1f to/, 'the origin of this install, not a Chrome placeholder');
+
+  // A bare network failure is the network (wrong address, host down, TLS), not CORS: it falls
+  // through to the generic, network-shaped troubleshooting.
+  for (const error of ['TypeError: Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed']) {
+    assert.equal(classifyRemoteGatewaySetup({ url: 'http://100.64.0.9:8642', error }).kind, 'unknown', error);
+  }
 });
 
 test('connection diagnostics can represent connected-but-degraded optional failures', () => {
@@ -765,8 +735,17 @@ test('connection diagnostics can represent connected-but-degraded optional failu
     state: 'degraded',
     probeDetail: "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
   });
-  assert.match(copy, /Hermes API server is reachable/i);
-  assert.match(copy, /upstream Hermes Agent/i);
+  assert.match(copy, /gateway is running/i);
+  assert.match(copy, /gateway log/i);
+  assert.doesNotMatch(copy, /NoneType|Traceback|aiohttp/i);
+
+  const genericCopy = gatewayConnectionTroubleshooting({
+    gatewayMode: 'local-api',
+    gatewayUrl: 'http://127.0.0.1:8642',
+    state: 'degraded',
+    probeDetail: 'provider validation failure',
+  });
+  assert.match(genericCopy, /Hermes API server is reachable/i);
 });
 
 test('clampText preserves short text and clearly marks truncation', () => {
@@ -931,7 +910,49 @@ test('gateway settings support explicit local and remote Hermes API servers', ()
   assert.match(dashboard.setupHint, /Trusted Dashboard Attach/);
   assert.match(dashboard.setupHint, /active tab/);
   assert.match(dashboard.setupHint, /Test connection/);
-  assert.match(dashboard.setupHint, /Chat-only/);
+  assert.doesNotMatch(dashboard.setupHint, /Chat-only/i);
+  assert.match(dashboard.setupHint, /Page context stays off until you approve/i);
+  assert.match(dashboard.setupHint, /exact connection/i);
+  const sidepanel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(sidepanel, /Cloud connections are Chat-only/);
+});
+
+test('Cloud and remote-dashboard setup help explain default-off per-connection consent in every locale', async () => {
+  const { default: english } = await import('../extension/lib/locales/en.mjs');
+  const { loadLocaleMessages, SUPPORTED_LOCALES } = await import('../extension/lib/i18n-registry.mjs');
+  const dashboard = gatewayConnectionSummary({ gatewayMode: 'remote-dashboard', gatewayUrl: 'https://host.ts.net' });
+  // translateUiText needs an exact whole-message match, so the hint must equal its catalog entry.
+  assert.equal(dashboard.setupHint, english['settings.remote_dashboard_setup_hint']);
+
+  const cloudHelp = english['settings.cloud_gateway_help'];
+  assert.match(cloudHelp, /Trusted Dashboard Attach/);
+  assert.match(cloudHelp, /Page context stays off until you approve/);
+  assert.ok(cloudHelp.includes(english['context_consent.share_label']));
+  assert.match(cloudHelp, /for this exact Cloud account/);
+  assert.doesNotMatch(cloudHelp, /Chat-only/i);
+
+  // The Cloud branch of renderGatewayHelp must render this catalog message, not inline English.
+  const sidepanel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
+  const start = sidepanel.indexOf('function renderGatewayHelp()');
+  assert.notEqual(start, -1);
+  const body = sidepanel.slice(start, sidepanel.indexOf('\n}\n', start));
+  assert.match(body, /connectionMode === 'cloud'\s*\?\s*t\('settings\.cloud_gateway_help'\)/);
+  assert.match(body, /translateUiText\(summary\.setupHint\)/);
+
+  for (const locale of SUPPORTED_LOCALES) {
+    if (locale.id === 'en') continue;
+    const catalog = await loadLocaleMessages(locale.id);
+    const {
+      'settings.cloud_gateway_help': localizedHelp,
+      'settings.remote_dashboard_setup_hint': localizedHint,
+      'context_consent.share_label': localizedShareLabel,
+    } = catalog;
+    assert.equal(typeof localizedHelp, 'string', `${locale.id} Cloud help`);
+    assert.equal(typeof localizedHint, 'string', `${locale.id} dashboard hint`);
+    assert.notEqual(localizedHelp, cloudHelp, `${locale.id} Cloud help is untranslated`);
+    assert.notEqual(localizedHint, dashboard.setupHint, `${locale.id} dashboard hint is untranslated`);
+    assert.ok(localizedHelp.includes(localizedShareLabel), `${locale.id} Cloud help names the localized sharing switch`);
+  }
 });
 
 test('isUsableRemoteGatewayUrl requires a parseable https URL', () => {
@@ -1053,10 +1074,15 @@ test('remote session route 403s classify as API authorization failures', () => {
 test('sidepanel routes session creation failures through remote setup diagnostics', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
 
+  // The GET/POST sequence lives in session-materialization.mjs; the side panel
+  // passes createSessionRouteError as its failure handler.
+  const materialization = readFileSync(new URL('../extension/lib/session-materialization.mjs', import.meta.url), 'utf8');
+
   assert.match(source, /function createSessionRouteError\(/);
   assert.match(source, /classifyRemoteGatewaySetup\(\{[\s\S]*?healthOk:\s*true[\s\S]*?status[\s\S]*?body/s);
-  assert.match(source, /throw createSessionRouteError\(\{[\s\S]*?Inspect Hermes Browser Extension session[\s\S]*?response:\s*getResponse/s);
-  assert.match(source, /throw createSessionRouteError\(\{[\s\S]*?Create Hermes Browser Extension session[\s\S]*?response:\s*createResponse/s);
+  assert.match(source, /materializeSessionRoute\(\{[\s\S]*?failure:\s*createSessionRouteError/s);
+  assert.match(materialization, /throw failure\(failureDetails\(\{[\s\S]*?Inspect Hermes Browser Extension session[\s\S]*?response:\s*lookup/s);
+  assert.match(materialization, /throw failure\(failureDetails\(\{[\s\S]*?Create Hermes Browser Extension session[\s\S]*?response:\s*created/s);
   assert.doesNotMatch(source, /Could not create Hermes Browser Extension session \(\$\{createResponse\.status\}\):/);
 });
 
@@ -1089,7 +1115,7 @@ test('model selection stays pending until runtime metadata confirms or warns', (
 
 test('model selection stays local while the active Browser draft is unsaved', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  const lockSync = source.match(/async function syncSessionModelLock\([\s\S]*?\r?\n\}\r?\n\r?\nasync function ensureActiveSessionModelLockOrThrow/)?.[0] || '';
+  const lockSync = source.match(/async function syncSessionModelLock\([\s\S]*?\cM?\n\}\cM?\n\cM?\nasync function ensureActiveSessionModelLockOrThrow/)?.[0] || '';
 
   assert.match(lockSync, /isUnsavedBrowserDraftSession\(\{ sessionId: settings\.sessionId, sessions: availableSessions \}\)/);
   assert.match(lockSync, /Hermes model requested/);
@@ -1098,6 +1124,29 @@ test('model selection stays local while the active Browser draft is unsaved', ()
     lockSync.indexOf('isUnsavedBrowserDraftSession') < lockSync.indexOf('const rollbackScope'),
     'unsaved drafts must stay pending before the hard-failure rollback path',
   );
+});
+
+test('a runtime that does not name the serving provider or model has not confirmed the requested pair', () => {
+  const requested = { provider: 'nous', model: 'x-ai/grok-4.5' };
+  const modelOnly = modelRuntimeAckState({ requested, runtime: { model: 'x-ai/grok-4.5' } });
+  assert.equal(modelOnly.state, 'pending');
+  assert.match(modelOnly.detail, /but not the provider/);
+  const providerOnly = modelRuntimeAckState({ requested, runtime: { provider: 'nous' } });
+  assert.equal(providerOnly.state, 'pending');
+  assert.match(providerOnly.detail, /but not the model/);
+  assert.equal(modelRuntimeAckState({ requested, runtime: { provider: 'nous', model: 'x-ai/grok-4.5' } }).state, 'confirmed');
+  // Nothing was asked of the provider, so a model-only answer is complete.
+  assert.equal(modelRuntimeAckState({ requested: { provider: '', model: 'gpt-5.5' }, runtime: { model: 'gpt-5.5' } }).state, 'confirmed');
+  // A different provider serving the same model is still a mismatch, not a pending.
+  assert.equal(modelRuntimeAckState({ requested, runtime: { provider: 'openai', model: 'x-ai/grok-4.5' } }).state, 'mismatch');
+});
+
+test('the side panel does not call a model lock accepted when the runtime reports a different model', () => {
+  const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
+  const block = source.slice(source.indexOf("setStatus('warn', 'Model lock pending', `${requestedDetail"));
+  const mismatchAt = block.indexOf("if (ack.state === 'mismatch')");
+  const acceptedAt = block.indexOf("setStatus('ok', 'Hermes model lock accepted'");
+  assert.ok(mismatchAt > 0 && acceptedAt > mismatchAt, 'the mismatch check comes before the accepted claim');
 });
 
 test('model runtime ack helper distinguishes pending confirmed and mismatch states', () => {
@@ -1155,7 +1204,7 @@ test('model runtime ack helper distinguishes pending confirmed and mismatch stat
 
 test('custom model source rows are discovery-only until Hermes exposes them through the runtime', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  assert.match(source, /selectedModel\?\.source === 'external'/);
+  assert.match(source, /listed\?\.source === 'external'/);
   assert.match(source, /button\.disabled = true/);
   assert.match(source, /Custom model source is discovery-only/);
   assert.match(source, /normalizeExternalModelSourceList\(settings\.customModelSources/);
@@ -1210,11 +1259,11 @@ test('shouldSubmitComposerKey sends on Enter while preserving Shift+Enter for ne
   assert.equal(shouldSubmitComposerKey({ key: 'Enter', shiftKey: false, isComposing: true }), false);
 });
 
-test('composer renders the readable context scope control across from Ask Hermes', () => {
+test('composer status row puts the DOM chip left of the scope control, behind a collapse toggle', () => {
   const html = readFileSync(new URL('../extension/sidepanel.html', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../extension/sidepanel.css', import.meta.url), 'utf8');
   const headerIndex = html.indexOf('class="composer-header"');
-  const labelIndex = html.indexOf('class="composer-label"');
+  const labelIndex = html.indexOf('class="composer-label sr-only"');
   const scopeIndex = html.indexOf('id="contextScopeButton"');
   const chipIndex = html.indexOf('id="contextChip"');
   assert.notEqual(headerIndex, -1);
@@ -1222,8 +1271,9 @@ test('composer renders the readable context scope control across from Ask Hermes
   assert.notEqual(scopeIndex, -1);
   assert.notEqual(chipIndex, -1);
   assert.ok(labelIndex > headerIndex, 'Ask Hermes label should be inside the composer header');
-  assert.ok(scopeIndex > labelIndex, 'context scope control should sit across from the Ask Hermes label');
-  assert.ok(scopeIndex < chipIndex, 'context scope control should render above the DOM chip, not below it');
+  assert.ok(chipIndex > labelIndex && chipIndex < scopeIndex, 'DOM chip sits left of the scope control');
+  assert.ok(html.indexOf('id="statusStackToggle"') < headerIndex, 'collapse toggle sits above the status row');
+  assert.match(css, /\.composer\.status-stack-collapsed #composerStatusStack/);
   assert.match(css, /\.context-scope-button\s*\{[^}]*background:\s*rgba\(var\(--hermes-ink-rgb\),0\.12\);[^}]*color:\s*var\(--hermes-ink\);/s);
 });
 
@@ -1398,6 +1448,13 @@ test('voice dictation targets the Desktop-compatible Hermes audio transcription 
   assert.equal(shouldFallbackToWebSpeechForTranscription(404), true);
   assert.equal(shouldFallbackToWebSpeechForTranscription(405), true);
   assert.equal(shouldFallbackToWebSpeechForTranscription(500), false);
+  // Dashboard never answered (0) or refuses the extension a token (401/403): fall back too.
+  assert.equal(shouldFallbackToWebSpeechForTranscription(0), true);
+  assert.equal(shouldFallbackToWebSpeechForTranscription(401), true);
+  assert.equal(shouldFallbackToWebSpeechForTranscription(403), true);
+  assert.equal(common.dashboardVoiceFailureMessage({ status: 0, error: 'Failed to fetch' }), 'Hermes speech-to-text is unavailable: the Desktop dashboard did not respond.');
+  assert.equal(common.dashboardVoiceFailureMessage({ status: 500, error: 'boom' }), 'boom');
+  assert.equal(common.dashboardVoiceFailureMessage({ status: 500 }), 'Hermes Dashboard voice transcription failed.');
 });
 
 test('voice dictation uses the authenticated local Dashboard transcription route when the API server omits audio', async () => {
@@ -1505,6 +1562,19 @@ test('voice dictation prefers on-device speech and installs a language pack when
   assert.equal(cloud.mode, 'cloud');
   assert.equal(cloudRecognition.processLocally, false);
 
+  // A language pack that never finishes installing must not freeze the mic click.
+  const stuckRecognition = { processLocally: false };
+  const started = Date.now();
+  const stuck = await common.prepareOnDeviceSpeechRecognition({
+    Recognition: { available: async () => 'downloadable', install: () => new Promise(() => {}) },
+    recognition: stuckRecognition,
+    language: 'en-US',
+    installTimeoutMs: 40,
+  });
+  assert.equal(stuck.mode, 'cloud');
+  assert.equal(stuck.availability, 'error');
+  assert.ok(Date.now() - started < 2000);
+
   const sidepanelJs = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
   const voiceJs = readFileSync(new URL('../extension/voice-dictation.js', import.meta.url), 'utf8');
   for (const source of [sidepanelJs, voiceJs]) {
@@ -1602,7 +1672,7 @@ test('speech silent-start watchdog treats started-but-mute recognition as a fail
   assert.equal(common.speechRecognitionSilentlyFailed({ elapsedMs: 12000, sawEnd: true }), false);
 
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  assert.match(source, /dictating = true;\r?\n\s+updateVoiceButtonState\(\);\r?\n\s+armSpeechWatchdog\(\)/, 'sidepanel must arm the silent-start watchdog after starting web speech');
+  assert.match(source, /dictating = true;\cM?\n\s+updateVoiceButtonState\(\);\cM?\n\s+armSpeechWatchdog\(\)/, 'sidepanel must arm the silent-start watchdog after starting web speech');
   assert.match(source, /function armSpeechWatchdog\(\)/, 'sidepanel must define armSpeechWatchdog');
   assert.match(source, /function clearSpeechWatchdog\(\)/, 'sidepanel must define clearSpeechWatchdog');
   assert.doesNotMatch(source, /recognition\.onstart = \(\) => \{ clearSpeechWatchdog\(\); \};/, 'onstart must not cancel the watchdog — Comet fires start with no audio');
@@ -1610,12 +1680,16 @@ test('speech silent-start watchdog treats started-but-mute recognition as a fail
   assert.match(source, /speechRecognitionSilentlyFailed/, 'sidepanel must use the silent-failure contract from common.mjs');
   assert.match(source, /never delivered audio/, 'the watchdog must surface a real error instead of a fake ON state');
   assert.match(source, /void openVoiceDictationPage\('Browser speech started but never delivered audio/, 'the watchdog must route to the granted-tab voice page that posts hermesVoiceDraft');
-  assert.match(source, /clearSpeechWatchdog\(\);\r?\n\s+dictating = false;/, 'the watchdog must clear the fake ON state before falling back');
+  assert.match(source, /clearSpeechWatchdog\(\);\cM?\n\s+dictating = false;/, 'the watchdog must clear the fake ON state before falling back');
 });
 
 test('connect and startup sync Hermes models, sessions, skills, and profiles from the gateway', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  assert.match(source, /await loadModels\(\{ quiet: true \}\);\s*await loadSkills\(\{ quiet: true \}\);\s*await loadProfiles\(\{ quiet: true \}\);\s*await loadSessions\(\{ quiet: true \}\);\s*await initializeSessionForPanelOpen\(\{ focus: false \}\);/s);
+  // Both the connect path and Settings Save re-read the catalogs in this order. Connecting always
+  // binds the session; Save binds it only when the connection identity changed (an unrelated Save
+  // used to swap the viewed session for a fresh draft; tests/settings-save-session.test.mjs).
+  assert.match(source, /await loadModels\(\{ quiet: true \}\);\s*await loadSkills\(\{ quiet: true \}\);\s*await loadProfiles\(\{ quiet: true \}\);\s*await loadSessions\(\{ quiet: true \}\);\s*if \(saved\?\.connectionIdentityChanged === true\) await initializeSessionForPanelOpen\(\{ focus: false \}\);/s);
+  assert.match(source, /bindSession: async \(\) => \{\s*await initializeSessionForPanelOpen\(\{ focus: false \}\);/);
   // Models no longer load from /v1/models REST: the recovered source uses
   // WS model discovery (discoverModelsFromRegistry / discoverModelsFromDashboard).
   assert.match(source, /WS_METHODS\.modelsList|discoverModelsFromRegistry\(|discoverModelsFromDashboard\(/);
@@ -1640,7 +1714,7 @@ test('connect and startup sync Hermes models, sessions, skills, and profiles fro
   assert.match(source, /apiFetch\('\/v1\/skills'/);
   assert.match(source, /request\(WS_METHODS\.profilesList, \{ include_sessions: true \}\)/);
   assert.doesNotMatch(source, /fetchRosterFromDashboard\(\{/);
-  assert.match(source, /apiFetch\(`\/api\/sessions\?limit=\$\{limit\}&offset=\$\{offset\}&include_children=true&order=recent`/);
+  assert.match(source, /hermesClient\.listSessions\(\{ limit: 200, maxPages: 1 \}\)/);
   assert.match(source, /els\.refreshModelsButton\.addEventListener\('click', refreshModelsFromMenu\)/);
 });
 
@@ -1699,14 +1773,16 @@ test('assistant thinking placeholder renders animated indicator markup and reduc
   assert.match(source, /const THINKING_PLACEHOLDER = 'Hermes is thinking\.\.\.'/);
   assert.match(source, /const THINKING_STATUSES = \['thinking', 'brainstorming', 'contemplating', 'reasoning', 'processing', 'analyzing', 'reflecting', 'pondering', 'deliberating', 'formulating'\]/);
   assert.match(source, /function renderThinkingIndicator/);
-  assert.match(source, /class="thinking-indicator" role="status" aria-live="polite" aria-label="Hermes is thinking, brainstorming, contemplating, reasoning, processing, analyzing, reflecting, pondering, deliberating, and formulating"/);
-  assert.match(source, /<span class="thinking-glyph" aria-hidden="true">\(o_o\)<\/span>/);
+  assert.match(source, /class="thinking-indicator" role="status" aria-live="polite" data-i18n-aria-label="ui\.hermes\.is\.thinking\.brainstorming\.contemplating\.reasoning\.proces\.3e8d81c0" aria-label="\$\{escapeHtml\(t\('ui\.hermes\.is\.thinking\.brainstorming\.contemplating\.reasoning\.proces\.3e8d81c0'\)\)\}"/);
+  assert.match(source, /classicThinkingFace\(thinkingFaceStep\)/);
+  assert.match(source, /scheduleClassicThinkingFaces/);
+  assert.doesNotMatch(css, /thinkingFaceCycle/);
   assert.match(source, /<span class="thinking-line">/);
   assert.match(source, /<span class="thinking-word">\$\{escapeHtml\(word\)\}<\/span>/);
   assert.match(source, /<span class="thinking-dots" aria-hidden="true"><i><\/i><i><\/i><i><\/i><\/span>/);
   assert.match(source, /<span class="thinking-words" aria-hidden="true">\$\{phrases\}<\/span>/);
   assert.match(source, /streamPacer\.push\(liveText\.slice\(pushedLive\)\);/);
-  assert.match(source, /streamView\.updateText\(text \|\| \(meta\.done \? '' : THINKING_PLACEHOLDER\)\);/);
+  assert.match(source, /const paint = pacerFramePaint\(text, meta, THINKING_PLACEHOLDER\);/);
   assert.match(css, /\.thinking-indicator[\s\S]*overflow: hidden/);
   assert.match(css, /\.thinking-words[\s\S]*overflow: hidden/);
   assert.match(css, /\.thinking-words[\s\S]*height: 1\.46em/);
@@ -1745,6 +1821,16 @@ test('tool activity strip is wired as runtime UI instead of raw tool markdown', 
   assert.match(css, /\.tool-activity-glyph[\s\S]*overflow: hidden/);
   assert.doesNotMatch(css, /\.tool-kind-web \.tool-activity-meter i \{ animation-name: toolOrbit; \}/);
   assert.match(css, /\.tool-activity \*/);
+});
+
+test('renderMarkdown turns bare session URLs into new-tab links', () => {
+  const html = renderMarkdown('- https://openrouter.ai/provider/stealth\n- See https://example.com/docs.');
+  assert.match(html, /<a href="https:\/\/openrouter\.ai\/provider\/stealth" target="_blank" rel="noopener noreferrer">https:\/\/openrouter\.ai\/provider\/stealth<\/a>/);
+  assert.match(html, /<a href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">https:\/\/example\.com\/docs<\/a>\./);
+  assert.doesNotMatch(html, /href="https:\/\/example\.com\/docs\."/);
+  const linked = renderMarkdown('[Docs](https://hermes-agent.nousresearch.com/docs)');
+  assert.equal((linked.match(/<a /g) || []).length, 1);
+  assert.doesNotMatch(renderMarkdown('`https://example.com/secret`'), /<a /);
 });
 
 test('renderMarkdown produces safe rich text for headings, lists, tables, and links', () => {
@@ -1805,31 +1891,88 @@ test('normalizeHermesModels applies curated context fallback when provider rows 
   assert.equal(models[0].contextTokens, 1000000);
 });
 
+test('normalizeHermesModels keeps Haiku 5.5 at 1M across provider spellings and Haiku 4.5 at 200k', () => {
+  const rows = [
+    { id: 'anthropic::claude-haiku-5.5', rawModelId: 'claude-haiku-5.5', label: 'Haiku 5.5', provider: 'anthropic', context_length: 0 },
+    { id: 'anthropic::claude-haiku-5-5', rawModelId: 'claude-haiku-5-5', label: 'Haiku 5.5', provider: 'anthropic', context_length: 0 },
+    { id: 'nous::anthropic/claude-haiku-5.5', rawModelId: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5', provider: 'nous', context_length: 0 },
+    { id: 'claude-subscription-directsdk-experimental::claude-haiku-5-5[1m]', rawModelId: 'claude-haiku-5-5[1m]', label: 'Claude Haiku 5.5', provider: 'claude-subscription-directsdk-experimental', context_length: 0 },
+    { id: 'anthropic::claude-haiku-4-5', rawModelId: 'claude-haiku-4-5', label: 'Haiku 4.5', provider: 'anthropic', context_length: 0 },
+    { id: 'anthropic::claude-sonnet-5.5', rawModelId: 'claude-sonnet-5.5', label: 'Sonnet 5.5', provider: 'anthropic', context_length: 0 },
+  ];
+  const models = normalizeHermesModels({ data: rows }, rows[0].id);
+  for (const id of ['claude-haiku-5.5', 'claude-haiku-5-5', 'anthropic/claude-haiku-5.5', 'claude-haiku-5-5[1m]', 'claude-sonnet-5.5']) {
+    assert.equal(models.find((model) => model.rawModelId === id)?.contextTokens, 1_000_000, id);
+  }
+  assert.equal(models.find((model) => model.rawModelId === 'claude-haiku-4-5')?.contextTokens, 200_000);
+});
+
+test('a live gateway context window still wins over the Haiku 5.5 display alias', () => {
+  const rows = [{ id: 'anthropic::claude-haiku-5.5', rawModelId: 'claude-haiku-5.5', provider: 'anthropic', context_length: 200_000 }];
+  assert.equal(normalizeHermesModels({ data: rows }, rows[0].id)[0].contextTokens, 200_000);
+});
+
+test('normalizeHermesModels pairs Claude, Grok, and Nous rows with Hermes windows instead of requestable', () => {
+  const rows = [
+    { id: 'anthropic::claude-opus-5.5', rawModelId: 'claude-opus-5.5', label: 'Opus 5.5', provider: 'anthropic', context_length: 0 },
+    { id: 'anthropic::claude-sonnet-5', rawModelId: 'claude-sonnet-5', label: 'Sonnet 5', provider: 'anthropic', context_length: 0 },
+    { id: 'xai::grok-4.7', rawModelId: 'grok-4.7', label: 'Grok 4.7', provider: 'xai', context_length: 0 },
+    { id: 'xai::grok-4.6', rawModelId: 'grok-4.6', label: 'Grok 4.6', provider: 'xai', context_length: 256_000 },
+    { id: 'nous::mimo-v2.6-pro', rawModelId: 'mimo-v2.6-pro', label: 'MiMo V2.6 Pro', provider: 'nous', context_length: 0 },
+    { id: 'nous::mimo-v2.6-flash', rawModelId: 'mimo-v2.6-flash', label: 'MiMo V2.6 Flash', provider: 'nous', context_length: 0 },
+    { id: 'openai-codex::gpt-6-sol', rawModelId: 'gpt-6-sol', label: 'GPT-6 Sol', provider: 'openai-codex', context_length: 0 },
+    { id: 'openai-codex::gpt-6-sol-900k', rawModelId: 'gpt-6-sol-900k', label: 'GPT-6 Sol', provider: 'openai-codex', context_length: 900_000 },
+  ];
+  const models = normalizeHermesModels({ data: rows }, rows[0].id);
+  assert.equal(models.find((model) => model.rawModelId === 'claude-opus-5.5')?.contextTokens, 1_000_000);
+  assert.equal(models.find((model) => model.rawModelId === 'claude-sonnet-5')?.contextTokens, 1_000_000);
+  assert.equal(models.find((model) => model.rawModelId === 'grok-4.7')?.contextTokens, 500_000);
+  assert.equal(models.find((model) => model.rawModelId === 'grok-4.6')?.contextTokens, 256_000);
+  assert.equal(models.find((model) => model.rawModelId === 'mimo-v2.6-pro')?.contextTokens, 1_048_576);
+  assert.equal(models.find((model) => model.rawModelId === 'mimo-v2.6-flash')?.contextTokens, 1_048_576);
+  assert.equal(models.find((model) => model.rawModelId === 'gpt-6-sol')?.contextTokens, 272_000);
+  assert.equal(models.find((model) => model.rawModelId === 'gpt-6-sol-900k')?.contextTokens, 900_000);
+});
+
 test('normalizeHermesModels gives Grok 4.6 a 500k window instead of the grok-4 256k catch-all', () => {
   const omitted = normalizeHermesModels({ data: [{ id: 'x-ai/grok-4.6', rawModelId: 'grok-4.6', provider: 'x-ai', context_length: 0 }] }, 'x-ai/grok-4.6');
   assert.equal(omitted[0].contextTokens, 500_000);
 
   const stale = normalizeHermesModels({ data: [{ id: 'grok-4.6', rawModelId: 'grok-4.6', provider: 'xai', context_length: 256_000 }] }, 'grok-4.6');
-  assert.equal(stale[0].contextTokens, 500_000);
+  assert.equal(stale[0].contextTokens, 256_000, 'an explicit provider limit wins over a Browser fallback');
 
   const older = normalizeHermesModels({ data: [{ id: 'grok-4', rawModelId: 'grok-4', provider: 'xai', context_length: 0 }] }, 'grok-4');
   assert.equal(older[0].contextTokens, 256_000);
 });
 
+test('normalizeHermesModels gives StepFun step-5-preview its 1M window instead of the 256k fallback', () => {
+  const live = normalizeHermesModels({ data: [{ id: 'nous::stepfun/step-5-preview', rawModelId: 'stepfun/step-5-preview', label: 'StepFun: Step 5 Preview', provider: 'nous', context_length: 1_000_000 }] }, 'stepfun/step-5-preview');
+  assert.equal(live[0].contextTokens, 1_000_000);
+
+  const free = normalizeHermesModels({ data: [{ id: 'stepfun/step-5-preview:free', rawModelId: 'stepfun/step-5-preview:free', provider: 'nous', context_length: 0 }] }, 'stepfun/step-5-preview:free');
+  assert.equal(free[0].contextTokens, 1_000_000);
+
+  const cached = normalizeHermesModels({ data: [{ id: 'stepfun/step-5-preview', rawModelId: 'stepfun/step-5-preview', provider: 'nous', contextTokens: 0, source: 'cache' }] }, 'stepfun/step-5-preview');
+  assert.equal(cached[0].contextTokens, 1_000_000, 'a stale cache row with no context must still resolve 1M');
+
+  const flash = normalizeHermesModels({ data: [{ id: 'stepfun/step-3.7-flash', rawModelId: 'stepfun/step-3.7-flash', provider: 'nous', context_length: 0 }] }, 'stepfun/step-3.7-flash');
+  assert.equal(flash[0].contextTokens, 262_144, 'step-3.7 flash keeps its own 262k window');
+});
+
 test('normalizeHermesModels applies 1M context fallback for Qwen Token Plan models', () => {
   for (const model of ['qwen3.8-max-preview', 'qwen3.7-max', 'qwen3.7-plus', 'qwen3.6-flash']) {
     const qwenModels = normalizeHermesModels({ data: [{ id: model, rawModelId: model, provider: 'qwen-token-plan', context_length: 0 }] }, model);
-    assert.equal(qwenModels[0].contextTokens, 1_000_000, `${model} should fall back to 1M context`);
+    assert.equal(qwenModels[0].contextTokens, model === 'qwen3.7-plus' ? 1_048_576 : 1_000_000, `${model} should follow the Agent table, retaining display aliases only for missing keys`);
   }
 
   const unknownQwen = normalizeHermesModels({ data: [{ id: 'qwen-unknown-model', context_length: 0 }] }, 'qwen-unknown-model');
   assert.equal(unknownQwen[0].contextTokens, 131_072, 'unrecognized qwen models should keep the generic 131072 catch-all');
 });
 
-test('normalizeHermesModels overrides a stale 131072 runtime with curated 1M for Qwen Token Plan models', () => {
+test('normalizeHermesModels trusts explicit Qwen limits instead of overriding them with Browser guesses', () => {
   for (const model of ['qwen3.8-max-preview', 'qwen3.7-max', 'qwen3.7-plus', 'qwen3.6-flash']) {
     const stale = normalizeHermesModels({ data: [{ id: model, rawModelId: model, provider: 'qwen-token-plan', context_length: 131072 }] }, model);
-    assert.equal(stale[0].contextTokens, 1_000_000, `${model} should prefer curated 1M over a stale 131072 runtime`);
+    assert.equal(stale[0].contextTokens, 131_072, `${model} must keep the explicit provider limit`);
   }
 
   const customRuntime = normalizeHermesModels({ data: [{ id: 'qwen3.8-max-preview', rawModelId: 'qwen3.8-max-preview', provider: 'qwen-token-plan', context_length: 262144 }] }, 'qwen3.8-max-preview');
@@ -1854,7 +1997,7 @@ test('normalizeHermesModels maps tiered Codex GPT-5.6 context variants by explic
 
     const largeVariant = `${model}-900k`;
     const largeCodexModels = normalizeHermesModels({ data: [{ id: `openai-codex::${largeVariant}`, rawModelId: largeVariant, provider: 'openai-codex', context_length: 0 }] }, `openai-codex::${largeVariant}`);
-    assert.equal(largeCodexModels[0].contextTokens, 900_000, `${largeVariant} should use the 900K Codex OAuth limit`);
+    assert.equal(largeCodexModels[0].contextTokens, 900_000, `${largeVariant} follows Agent fallback without inventing a live cap`);
 
     const directModels = normalizeHermesModels({ data: [{ id: `openai::${model}`, rawModelId: model, provider: 'openai', context_length: 0 }] }, `openai::${model}`);
     assert.equal(directModels[0].contextTokens, 1_050_000, `${model} should use the direct OpenAI limit`);
@@ -1867,10 +2010,10 @@ test('normalizeHermesModels maps tiered Codex GPT-5.6 context variants by explic
     provider: 'openai-codex',
     context_length: 0,
   }] }, 'openai-codex::gpt-5.6-luna');
-  assert.equal(labeledVariant[0].contextTokens, 900_000, 'a visible 900K model label should select the large Codex window');
+  assert.equal(labeledVariant[0].contextTokens, 272_000, 'a display label cannot opt a base model into another runtime window');
 
   const codexGpt54 = normalizeHermesModels({ data: [{ id: 'openai-codex::gpt-5.4', rawModelId: 'gpt-5.4', provider: 'openai-codex', context_length: 0 }] }, 'openai-codex::gpt-5.4');
-  assert.equal(codexGpt54[0].contextTokens, 900_000, 'exact gpt-5.4 should use the effective Codex OAuth limit');
+  assert.equal(codexGpt54[0].contextTokens, 272_000, 'the base model follows the Agent base limit');
 });
 
 test('normalizeHermesModels maps Codex ChatGPT 6 Astra context to 272k and 900k', () => {
@@ -1880,7 +2023,7 @@ test('normalizeHermesModels maps Codex ChatGPT 6 Astra context to 272k and 900k'
 
     const largeVariant = `${model}-900k`;
     const large = normalizeHermesModels({ data: [{ id: `openai-codex::${largeVariant}`, rawModelId: largeVariant, provider: 'openai-codex', context_length: 0 }] }, `openai-codex::${largeVariant}`);
-    assert.equal(large[0].contextTokens, 900_000, `${largeVariant} should use the 900K Codex OAuth limit`);
+    assert.equal(large[0].contextTokens, 900_000, `${largeVariant} follows the Agent opt-in fallback`);
   }
 
   const labeled = normalizeHermesModels({ data: [{
@@ -1899,7 +2042,7 @@ test('normalizeHermesModels maps Codex ChatGPT 6 Astra context to 272k and 900k'
     provider: 'openai-codex',
     context_length: 272_000,
   }] }, 'openai-codex::gpt-6-astra');
-  assert.equal(labeled900k[0].contextTokens, 900_000, 'a visible 900K Astra label should repair the stale 272K advertisement');
+  assert.equal(labeled900k[0].contextTokens, 272_000, 'a label cannot override reported metadata');
 
   const alias = normalizeHermesModels({ data: [{
     id: 'codex::gpt-6-astra',
@@ -1910,7 +2053,7 @@ test('normalizeHermesModels maps Codex ChatGPT 6 Astra context to 272k and 900k'
   assert.equal(alias[0].contextTokens, 272_000);
 
   const unknownProvider = normalizeHermesModels({ data: [{ id: 'gpt-6-astra', context_length: 0 }] }, 'gpt-6-astra');
-  assert.equal(unknownProvider[0].contextTokens, 0, 'Astra must not invent a window without a provider');
+  assert.equal(unknownProvider[0].contextTokens, 1_050_000, 'Astra without a provider uses the Hermes direct-API window');
 });
 
 test('normalizeHermesModels keeps Codex OAuth exclusions at 272k', () => {
@@ -1928,7 +2071,7 @@ test('normalizeHermesModels keeps provider identity scoped and consistent for Co
     owned_by: 'codex',
     context_length: 0,
   }] }, 'xai::gpt-5.6-sol');
-  assert.equal(falsePositive[0].contextTokens, 0, 'incidental Codex metadata must not override an explicit non-Codex provider');
+  assert.equal(falsePositive[0].contextTokens, 1_050_000, 'a non-Codex provider keeps the Hermes model window instead of the Codex cap');
 
   const labelOnly = normalizeHermesModels({ data: [{
     id: 'gpt-5.6-terra',
@@ -1949,13 +2092,13 @@ test('normalizeHermesModels keeps provider identity scoped and consistent for Co
 
 test('normalizeHermesModels never invents a GPT-5.6 limit without a provider and trusts non-stale runtime metadata', () => {
   const unknownProvider = normalizeHermesModels({ data: [{ id: 'gpt-5.6-sol', context_length: 0 }] }, 'gpt-5.6-sol');
-  assert.equal(unknownProvider[0].contextTokens, 0);
+  assert.equal(unknownProvider[0].contextTokens, 1_050_000);
 
   const authoritativeRuntime = normalizeHermesModels({ data: [{ id: 'openai-codex::gpt-5.6-sol', rawModelId: 'gpt-5.6-sol', provider: 'openai-codex', context_length: 300_000 }] }, 'openai-codex::gpt-5.6-sol');
   assert.equal(authoritativeRuntime[0].contextTokens, 300_000);
 });
 
-test('normalizeHermesModels repairs only the known-stale Codex context advertisement', () => {
+test('normalizeHermesModels preserves reported Codex context instead of forcing a fixed catalog cap', () => {
   const baseCodex = normalizeHermesModels({
     data: [{
       id: 'openai-codex::gpt-5.6-luna',
@@ -1974,7 +2117,7 @@ test('normalizeHermesModels repairs only the known-stale Codex context advertise
       context_length: 272_000,
     }],
   }, 'openai-codex::gpt-5.6-luna-900k');
-  assert.equal(largeCodex[0].contextTokens, 900_000, 'the 900K Luna row must repair the stale 272K advertisement');
+  assert.equal(largeCodex[0].contextTokens, 272_000, 'the reported effective limit is authoritative');
 
   const codexGpt54 = normalizeHermesModels({
     data: [{
@@ -1984,7 +2127,7 @@ test('normalizeHermesModels repairs only the known-stale Codex context advertise
       context_length: 272_000,
     }],
   }, 'openai-codex::gpt-5.4');
-  assert.equal(codexGpt54[0].contextTokens, 900_000, 'exact gpt-5.4 keeps its existing effective Codex limit');
+  assert.equal(codexGpt54[0].contextTokens, 272_000, 'the reported effective limit is authoritative');
 
   const unrelated = normalizeHermesModels({
     data: [{ id: 'custom::gpt-5', rawModelId: 'gpt-5', provider: 'custom', context_length: 272_000 }],
@@ -2558,12 +2701,12 @@ test('skill helpers normalize slash commands and suggest matches from / or @ inp
   assert.deepEqual(skillSuggestionsForInput('normal message', skills), []);
 });
 
-test('named profiles never inherit the default REST skills catalog', () => {
+test('named profiles load their own REST skills catalog through the profile route', () => {
   assert.equal(isNamedHermesProfileName('default'), false);
   assert.equal(isNamedHermesProfileName(''), false);
   assert.equal(isNamedHermesProfileName('research'), true);
   assert.equal(restSkillsFallbackAllowed({ profileName: 'default', dashboardReady: false }), true);
-  assert.equal(restSkillsFallbackAllowed({ profileName: 'research', dashboardReady: false }), false);
+  assert.equal(restSkillsFallbackAllowed({ profileName: 'research', dashboardReady: false }), true);
   assert.equal(restSkillsFallbackAllowed({ profileName: 'default', dashboardReady: true }), false);
 });
 
@@ -2810,19 +2953,28 @@ test('connectionStateForGateway uses live reachability instead of config presenc
   );
 });
 
-test('gatewayConnectionTroubleshooting explains local v0.18 API server dependency failures', () => {
+test('gatewayConnectionTroubleshooting never invents a cause for an ambiguous local probe', () => {
   const message = gatewayConnectionTroubleshooting({
     gatewayMode: 'local-api',
     gatewayUrl: 'http://127.0.0.1:8642',
     state: 'unreachable',
     probeDetail: 'http://127.0.0.1:8642 · Failed to fetch',
   });
-  assert.match(message, /API server is not listening/i);
   assert.match(message, /127\.0\.0\.1:8642/);
-  assert.match(message, /Hermes Agent v0\.18/i);
-  assert.match(message, /aiohttp/i);
-  assert.match(message, /restart Hermes Gateway/i);
+  assert.match(message, /cannot tell/i);
+  assert.match(message, /check connection/i);
+  assert.doesNotMatch(message, /API server is not listening/i);
+  assert.doesNotMatch(message, /aiohttp|Hermes Agent v0\.18/i);
   assert.doesNotMatch(message, /API_SERVER_KEY|Bearer|token/i);
+
+  const refused = gatewayConnectionTroubleshooting({
+    gatewayMode: 'local-api',
+    gatewayUrl: 'http://127.0.0.1:8642',
+    state: 'unreachable',
+    probeDetail: 'net::ERR_CONNECTION_REFUSED',
+  });
+  assert.match(refused, /refused/i);
+  assert.doesNotMatch(refused, /aiohttp/i);
 
   const remote = gatewayConnectionTroubleshooting({
     gatewayMode: 'remote-api',
@@ -2830,7 +2982,7 @@ test('gatewayConnectionTroubleshooting explains local v0.18 API server dependenc
     state: 'unreachable',
     probeDetail: 'timeout',
   });
-  assert.match(remote, /Remote Hermes API is not reachable/i);
+  assert.match(remote, /timed out/i);
   assert.doesNotMatch(remote, /aiohttp|v0\.18/i);
 });
 
@@ -2912,7 +3064,7 @@ test('sidepanel CSS constrains narrow panel overflow and keeps Hermes scrollbars
   assert.match(css, /\.shell \{[\s\S]*?max-width:\s*100vw[\s\S]*?overflow:\s*hidden/, 'shell should contain over-wide children');
   assert.match(css, /\.status-copy strong,[\s\S]*?\.status-copy span \{[\s\S]*?text-overflow:\s*ellipsis/, 'active tab title/url should ellipsize');
   assert.match(css, /\.context-scope-button span \{[\s\S]*?text-overflow:\s*ellipsis/, 'pinned/follow label should ellipsize inside the header button');
-  assert.match(css, /scrollbar-gutter:\s*stable/, 'scrollbar gutter should reserve stable layout space');
+  assert.doesNotMatch(css, /scrollbar-gutter/, 'no area keeps a strip for a scrollbar: the thumb floats over the content');
   assert.match(css, /\.app-scroll::.*-webkit-scrollbar,[\s\S]*?\.messages::.*-webkit-scrollbar,[\s\S]*?\.model-provider-list::.*-webkit-scrollbar,[\s\S]*?\.model-menu-list::.*-webkit-scrollbar,[\s\S]*?\.session-menu-list::.*-webkit-scrollbar[\s\S]*?width:\s*8px;/, 'scrollbar width should match the original 8px treatment');
   assert.match(css, /-webkit-scrollbar-thumb[\s\S]*?background:\s*rgba\(var\(--hermes-fg-rgb\),0\.45\);[\s\S]*?border:\s*1px solid var\(--hermes-line-strong\)/, 'restored thumb should match the old semi-transparent rectangular style');
   const scrollbarBlock = css.match(/\.app-scroll::.*-webkit-scrollbar,[\s\S]*?\.eyebrow,/)?.[0] || '';
@@ -2922,21 +3074,16 @@ test('sidepanel CSS constrains narrow panel overflow and keeps Hermes scrollbars
   assert.doesNotMatch(scrollbarBlock, /repeating-linear-gradient/, 'scrollbars should not use the mistaken textured replacement');
 });
 
-test('refresh page context button animates while refreshContext is running', () => {
+test('composer has no refresh button; the context popover owns the manual refresh', () => {
   const html = readFileSync(new URL('../extension/sidepanel.html', import.meta.url), 'utf8');
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../extension/sidepanel.css', import.meta.url), 'utf8');
-  assert.match(html, /id="refreshButton"[\s\S]*?<span class="refresh-glyph" aria-hidden="true">↻<\/span>/);
-  assert.match(css, /@keyframes hermesRefreshSpin/);
-  assert.match(css, /\.icon-refresh\.is-refreshing/);
-  assert.match(css, /\.icon-refresh\.is-refreshing\s+\.refresh-glyph\s*\{[^}]*animation:\s*hermesRefreshSpin/s);
-  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.icon-refresh\.is-refreshing\s+\.refresh-glyph\s*\{[^}]*animation:\s*none/s);
-  assert.doesNotMatch(css, /\.icon-refresh\.is-refreshing::before/);
-  assert.doesNotMatch(css, /\.icon-refresh\.is-refreshing\s*\{[^}]*font-size:\s*0/s);
-  assert.match(source, /const REFRESH_BUTTON_MIN_BUSY_MS = 520/);
-  assert.match(source, /await waitForRefreshButtonSpin\(startedAt\)/);
-  assert.match(source, /function setRefreshButtonBusy\(busy\)/);
-  assert.match(source, /refreshButton\.addEventListener\('click',[\s\S]*?refreshContextWithSpin\(\)/);
+  assert.doesNotMatch(html, /id="refreshButton"/);
+  assert.doesNotMatch(css, /\.icon-refresh/);
+  assert.doesNotMatch(css, /hermesRefreshSpin/);
+  assert.doesNotMatch(source, /refreshButton|REFRESH_BUTTON_MIN_BUSY_MS|waitForRefreshButtonSpin|setRefreshButtonBusy|refreshContextWithSpin/);
+  assert.match(html, /<section id="contextPopover"[\s\S]*?id="contextPageRefreshButton"/);
+  assert.match(source, /els\.contextPageRefreshButton\?\.addEventListener\('click',[\s\S]*?refreshContextFromUser\(\)/);
 });
 
 test('browser session auto-name helpers identify default titles and summarize first turn', () => {
@@ -2997,7 +3144,7 @@ test('context accounting falls back to local prompt estimate when runtime prompt
   assert.equal(result.source, 'local-estimate');
 });
 
-test('context accounting reconciles the stale Codex advertisement even when catalog metadata is also stale', () => {
+test('context accounting respects live Codex limits even when catalog estimates disagree', () => {
   for (const model of ['gpt-5.6-luna-900k', 'gpt-5.4']) {
     const result = contextAccountingSnapshot({
       localPromptTokens: 800,
@@ -3011,14 +3158,14 @@ test('context accounting reconciles the stale Codex advertisement even when cata
     });
 
     assert.equal(result.liveContextTokens, 7_000);
-    assert.equal(result.contextLimitTokens, 900_000);
+    assert.equal(result.contextLimitTokens, 272_000);
   }
 
   const alias = contextAccountingSnapshot({
     runtime: { provider: 'codex', model: 'gpt-5.6-sol-900k', context_length: 272_000 },
     modelContextTokens: 272_000,
   });
-  assert.equal(alias.contextLimitTokens, 900_000);
+  assert.equal(alias.contextLimitTokens, 272_000);
 
   const authoritative = contextAccountingSnapshot({
     runtime: { provider: 'openai-codex', model: 'gpt-5.6-sol', context_length: 300_000 },
@@ -3223,6 +3370,8 @@ test('context controls are capability gated and recommend compaction near the co
     compactRecommended: true,
     label: 'Compact context',
   });
+  assert.equal(contextControlState({ capabilities: { sessionCompactCanonical: true }, percentUsed: 72 }).canCompact, true, 'a session-authority dashboard compacts through session.mutate');
+  assert.equal(contextControlState({ capabilities: { sessionCompactCanonical: true }, percentUsed: 72 }).compactRecommended, true);
   assert.deepEqual(contextControlState({ capabilities: { sessionContext: true }, percentUsed: 72 }), {
     canInspect: true,
     canCompact: false,
@@ -3245,7 +3394,8 @@ test('context controls are capability gated and recommend compaction near the co
 
 test('sidepanel passes context accounting source into context status copy', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  assert.match(source, /contextControlState\(\{ capabilities: gatewayCapabilities, percentUsed: meter\.percent, contextSource: accounting\.source \}\)/);
+  // The percent is the context card's (Hermes's reading when it has one), the panel estimate otherwise.
+  assert.match(source, /contextControlState\(\{ capabilities: gatewayCapabilities, percentUsed: contextView\.percent \?\? meter\.percent, contextSource: accounting\.source \}\)/);
 });
 
 test('sidepanel adopts rotated session id returned by native context compaction', () => {
@@ -3353,7 +3503,7 @@ test('discoverModelsFromRegistry flattens /api/model/options provider inventory'
   assert.equal(result.models.at(-1).contextTokens, 1_000_000);
 });
 
-test('Cloud Preview flattens provider-aware model.options payloads before rendering', async () => {
+test('Hermes Cloud flattens provider-aware model.options payloads before rendering', async () => {
   const { modelRowsFromGatewayOptions } = await import('../extension/lib/model-discovery.mjs');
   const providerPayload = {
     providers: [
@@ -3384,17 +3534,20 @@ test('Cloud Preview flattens provider-aware model.options payloads before render
   assert.deepEqual(modelRowsFromGatewayOptions(legacyRows), legacyRows);
 
   const sidepanel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  assert.match(sidepanel, /modelRowsFromGatewayOptions\(await remoteWsConnection\.client\.request\(WS_METHODS\.modelOptions\)\)/);
+  assert.match(
+    sidepanel,
+    /const optionsPayload = isRemoteWsMode\(\)[\s\S]*modelRowsFromGatewayOptions\(optionsPayload\)/,
+  );
 });
 
-test('Cloud Preview applies model picks to the live session and refreshes context metadata', () => {
+test('Hermes Cloud applies model picks to the live session and refreshes context metadata', () => {
   const sidepanel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
   assert.match(sidepanel, /buildSessionModelSwitchRequest\(\{/);
   assert.match(sidepanel, /connection\.client\.request\(request\.method, request\.params\)/);
   assert.match(sidepanel, /WS_METHODS\.sessionStatus/);
   assert.match(sidepanel, /runtimeModelFromSessionStatus\(statusPayload\)/);
   assert.match(sidepanel, /source:\s*'Cloud model switch'/);
-  assert.match(sidepanel, /runtime\.context_length\s*=\s*selected\?\.contextTokens/);
+  assert.match(sidepanel, /runtime\.context_length\s*=\s*runtimeContextTokens\(statusPayload\.runtime \|\| statusPayload\) \|\| selected\?\.contextTokens/);
   assert.match(sidepanel, /Cloud model switch failed/);
 });
 
@@ -3824,22 +3977,19 @@ test('loopback discovery may use the stored bearer after Hermes health identity 
 
 test('settings dialog render path refreshes appearance theme cards on open', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  const match = source.match(/function openSettingsDialog\(\) \{([\s\S]*?)\n\}/);
+  const match = source.match(/function openSettingsDialog\(arg\) \{([\s\S]*?)\n\}/);
   assert.ok(match, 'openSettingsDialog should exist');
   assert.match(match[1], /syncSettingsForm\(\)/, 'opening settings should refresh form controls, including theme cards');
   assert.ok(
     match[1].indexOf('syncSettingsForm()') < match[1].indexOf('settingsDialog.hidden = false'),
     'appearance controls should render before the dialog is shown'
   );
-  assert.match(match[1], /settingsDialog\.scrollTo\(\{\s*top:\s*0,\s*left:\s*0/s, 'opening settings should reset the dialog to the top');
   assert.ok(
-    match[1].indexOf('settingsDialog.hidden = false') < match[1].indexOf('settingsDialog.scrollTo'),
-    'settings must reset scroll after the dialog is visible'
+    match[1].indexOf('settingsDialog.hidden = false') < match[1].indexOf('showSettingsPane('),
+    'the category view is chosen after the dialog is visible'
   );
-  assert.ok(
-    match[1].indexOf('settingsDialog.scrollTo') < match[1].indexOf("mode === 'cloud' ? els.connectButton : els.gatewayUrlInput"),
-    'settings must reset scroll before focusing an input can move it'
-  );
+  const show = source.match(/function showSettingsPane\([\s\S]*?\n\}/)?.[0] || '';
+  assert.match(show, /settingsDialog\.scrollTo\(\{\s*top:\s*0,\s*left:\s*0/s, 'switching category should reset the dialog to the top');
 });
 
 test('settings appearance defaults pin the zoom/font schema and keep textSize only for legacy compat', () => {
@@ -3859,7 +4009,30 @@ test('settings appearance defaults pin the zoom/font schema and keep textSize on
   assert.equal(ZOOM_MIN_PERCENT, 75);
   assert.equal(ZOOM_MAX_PERCENT, 200);
   assert.equal(ZOOM_STEP_PERCENT, 5);
-  assert.deepEqual(FONT_PROFILES, ['signature', 'system-sans', 'high-legibility', 'mono', 'custom-local']);
+  assert.deepEqual(FONT_PROFILES, [
+    'signature',
+    'collapse',
+    'system-sans',
+    'times-new-roman',
+    'georgia',
+    'palatino',
+    'garamond',
+    'cambria',
+    'calibri',
+    'trebuchet',
+    'high-legibility',
+    'montserrat',
+    'source-sans-3',
+    'ibm-plex-sans',
+    'outfit',
+    'space-grotesk',
+    'playfair-display',
+    'libre-baskerville',
+    'fraunces',
+    'cinzel',
+    'mono',
+    'custom-local',
+  ]);
 });
 
 test('settings text-zoom markup pins preset grid, numeric input, stepper, font select, and status IDs', () => {
@@ -3951,7 +4124,7 @@ test('side panel imports and delegates to the shared appearance-preferences modu
 
 test('a single render function synchronizes preset selection, numeric output, custom-field visibility, and status copy', () => {
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
-  const render = source.match(/function renderAppearanceControls\(\) \{([\s\S]*?)\r?\n\}\r?\n\r?\n(?:async )?function persistAppearanceSettings/)?.[1] || '';
+  const render = source.match(/function renderAppearanceControls\(\) \{([\s\S]*?)\cM?\n\}\cM?\n\cM?\n(?:async )?function persistAppearanceSettings/)?.[1] || '';
   assert.ok(render, 'renderAppearanceControls should exist');
   assert.match(render, /textZoomPresetGrid/, 'render must select the matching preset button');
   assert.match(render, /aria-checked/, 'preset selection must stay accessible');
@@ -3964,10 +4137,10 @@ test('appearance writes are awaited against a freshly re-read settings blob and 
   const source = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
   const persist = source.match(/async function persistAppearanceSettings\(([\s\S]*?)\) \{([\s\S]*?)\n\}/)?.[2] || '';
   assert.ok(persist, 'persistAppearanceSettings should be async');
-  const getIndex = persist.search(/browserApi\.storage\.local\.get\(\s*['"]hermesBrowserSettings['"]\s*\)/);
-  const setIndex = persist.search(/browserApi\.storage\.local\.set\(\s*\{\s*hermesBrowserSettings\s*:/);
-  assert.ok(getIndex >= 0, 'persist must re-read the fresh hermesBrowserSettings blob before writing');
-  assert.ok(setIndex >= 0, 'persist must write hermesBrowserSettings');
+  const getIndex = persist.search(/readBrowserSettingsFromStorage\(\)/);
+  const setIndex = persist.search(/setPackedBrowserSettings\(/);
+  assert.ok(getIndex >= 0, 'persist must re-read hydrated settings before writing');
+  assert.ok(setIndex >= 0, 'persist must write packed settings');
   assert.ok(getIndex < setIndex, 'the fresh read must happen before the write');
   assert.match(persist, /withAppearancePreferenceUpdate\(/, 'persist must merge through the shared helper');
   assert.match(persist, /'panel'/, 'persist must update the panel surface');
@@ -4061,7 +4234,7 @@ test('side-panel Marketplace browser is localized, revision guarded, debounced, 
   assert.match(css, /\.settings-dialog \.marketplace-theme-search\s*\{[^}]*gap:\s*12px/s, 'search input and action need professional separation');
   assert.match(css, /\.settings-dialog \.marketplace-theme-search input,[\s\S]*?margin-top:\s*0/s, 'search input and action must share one visual baseline');
   assert.match(css, /\.marketplace-theme-search button\s*\{[^}]*background:\s*#f4f2eb[^}]*color:\s*#111/s, 'Search Themes must use the approved white action treatment');
-  assert.match(css, /\.marketplace-theme-head div > strong\s*\{[^}]*font:[^;}]*13px\/1\.15/s, 'Marketplace heading must retain the readable example scale');
+  assert.match(css, /\.marketplace-theme-head div > strong\s*\{[^}]*font:[^;}]*calc\(13px \* var\(--hermes-text-zoom, 1\)\)\/1\.25/s, 'Marketplace heading must retain the readable example scale');
   assert.match(css, /\.marketplace-theme-loading\s*\{[^}]*grid-template-columns:\s*repeat\(5/s, 'loading state must retain the example progress bars');
   assert.match(source, /marketplace-theme-loading/);
   assert.doesNotMatch(source, /marketplaceThemeResults\.innerHTML/);
@@ -4073,7 +4246,8 @@ test('composer plus, command pill, and topbar new-session icons are SVG-centered
   const newSession = html.match(/<button[^>]*id="newSessionButton"[\s\S]*?<\/button>/)?.[0] || '';
   assert.match(newSession, /<svg[\s\S]*?class="new-session-icon"[\s\S]*?viewBox="0 0 24 24"/, 'topbar new-session must use a real SVG plus, not a baseline-riding text glyph');
   assert.doesNotMatch(newSession, />\+</, 'new-session must not render a bare + text glyph');
-  assert.match(css, /\.icon-button \.new-session-icon\s*\{\s*width:\s*18px;[\s\S]*?height:\s*18px;/, 'new-session icon must be visibly larger than the 16px utility icons');
+  assert.match(css, /\.icon-button svg\s*\{\s*display:\s*block;\s*width:\s*16px;\s*height:\s*16px;\s*\}/, 'topbar icons share the 16px pixel-icon size');
+  assert.doesNotMatch(css, /\.icon-button \.new-session-icon\s*\{/, 'new-session plus must not override the shared 16px pixel-icon size');
   assert.match(
     css,
     /#newSessionButton:hover,\s*#newSessionButton:focus-visible\s*\{\s*background:\s*var\(--hermes-primary-bg,\s*var\(--hermes-ink\)\);\s*color:\s*var\(--hermes-primary-fg,\s*var\(--hermes-paper\)\);\s*border-color:\s*var\(--hermes-primary-fg,\s*var\(--hermes-paper\)\);\s*\}/,
@@ -4082,12 +4256,13 @@ test('composer plus, command pill, and topbar new-session icons are SVG-centered
   const attach = html.match(/<button[^>]*id="attachMenuButton"[\s\S]*?<\/button>/)?.[0] || '';
   assert.match(attach, /<svg[\s\S]*?viewBox="0 0 24 24"/, 'composer attach plus must be a real SVG, not a text glyph');
   assert.doesNotMatch(attach, />\+</, 'composer attach must not render a bare + text glyph');
-  assert.match(css, /\.attach-menu-button\.composer-plus svg\s*\{\s*display:\s*block;\s*width:\s*14px;\s*height:\s*14px;\s*\}/, 'composer plus SVG must be block-centered at 14px');
+  assert.match(css, /\.attach-menu-button\.composer-plus svg\s*\{\s*display:\s*block;\s*width:\s*16px;\s*height:\s*16px;\s*\}/, 'composer plus SVG must be block-centered at 16px');
   assert.match(css, /\.attach-menu-button\.composer-plus\s*\{[^}]*padding:\s*0;/s, 'composer plus must not use a bottom-padding baseline hack');
   const command = html.match(/<button[^>]*id="commandMenuButton"[\s\S]*?<\/button>/)?.[0] || '';
-  assert.match(command, /<span aria-hidden="true">\/<\/span><strong[\s\S]*?commands<\/strong>/, 'command pill keeps its accessible slash + label structure');
-  assert.match(css, /\.composer-command\s*\{[^}]*height:\s*22px;[\s\S]*?align-items:\s*center;[\s\S]*?justify-content:\s*center;/s, 'command pill must center its content vertically and horizontally');
-  assert.doesNotMatch(css, /\.composer-command span\s*\{[^}]*transform:\s*translateY/, 'command pill slash must not rely on a translateY glyph hack');
+  assert.match(command, /data-icon="terminal"/, 'commands button shows the vendored terminal glyph beside Hermes Control');
+  assert.doesNotMatch(html, /class="composer-command"/, 'the slash-commands chip is gone from the composer field');
+  assert.match(css, /\.composer-actions \.composer-commands-button\s*\{[^}]*width:\s*36px;/s, 'commands button is a 36px icon button in the action row');
+  assert.doesNotMatch(css, /\.composer-command\b/, 'the slash-commands chip styles are gone');
 });
 
 test('side-panel Agent Theme Studio uses the validated theme pipeline and polished equal-size actions', () => {
@@ -4104,8 +4279,8 @@ test('side-panel Agent Theme Studio uses the validated theme pipeline and polish
   assert.match(css, /#customThemePreviewButton\s*\{[^}]*display:\s*grid[^}]*place-items:\s*center/s);
   assert.match(css, /#agentThemeCreateButton\s*\{[^}]*background:\s*#0505e8[^}]*color:\s*#fff/s, 'Ask Hermes must stay cobalt in Mono instead of becoming black');
   assert.match(css, /#agentThemeDescription,[\s\S]*?#agentThemeCreateButton\s*\{[^}]*height:\s*42px[^}]*margin-top:\s*0/s, 'Ask Hermes and its prompt must be exactly the same height');
-  assert.match(css, /\.agent-theme-studio > p\s*\{[^}]*font:[^;}]*9px\/1\.45/s, 'Agent Theme Studio helper copy must match the readable example');
-  assert.match(css, /\.custom-theme-json-field > strong\s*\{[^}]*font:[^;}]*10px\/1\.25/s, 'Paste Theme JSON heading must remain clearly separated and readable');
+  assert.match(css, /\.agent-theme-studio > p\s*\{[^}]*font:[^;}]*calc\(9px \* var\(--hermes-text-zoom, 1\)\)\/1\.45/s, 'Agent Theme Studio helper copy must match the readable example');
+  assert.match(css, /\.custom-theme-json-field > strong\s*\{[^}]*font:[^;}]*calc\(10px \* var\(--hermes-text-zoom, 1\)\)\/1\.25/s, 'Paste Theme JSON heading must remain clearly separated and readable');
   assert.match(css, /html\[data-hermes-theme="mono"\]\[data-hermes-mode="dark"\][\s\S]*?\.agent-theme-studio > p,[\s\S]*?\.agent-theme-status\s*\{\s*color:\s*#36ff7a/s, 'Mono dark must restore the green Agent Theme Studio copy');
 });
 
@@ -4241,7 +4416,8 @@ test('settings header owns the animated connection test control', () => {
   assert.equal((html.match(/id="testConnectionButton"/g) || []).length, 1);
   assert.match(html, /settings-header-actions[\s\S]*?testConnectionButton[\s\S]*?closeSettingsButton/);
   assert.match(html, /settings-connection-test-icon/);
-  assert.match(css, /\.settings-connection-test\.is-testing \.settings-connection-test-icon[\s\S]*?animation:\s*settings-connection-orbit/);
+  assert.match(css, /\.settings-connection-test\.is-testing \.settings-connection-test-icon[\s\S]*?animation:\s*settings-connection-climb/);
+  assert.doesNotMatch(css, /settings-connection-orbit/, 'the signal bars climb while testing; they never spin');
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?settings-connection-test/);
   assert.match(source, /function setTestConnectionBusy\(busy\)/);
   assert.match(source, /setTestConnectionButtonLabel\('TESTING'\)/);
@@ -4271,4 +4447,130 @@ test('Connected agent section copy clarifies the scan is remote-dashboard-inappl
   assert.match(html, /id="agentList"/);
   assert.match(html, /Scans a trusted Hermes API host for running sidecar gateways on/i);
   assert.match(html, /Remote[\s\S]*?dashboard mode Dashboard Attach connects over the dashboard[\s\S]*?WebSocket/i);
+});
+
+test('REST sessions are created under a source the gateway runs turns on', async () => {
+  const { restSessionCreateSource, REST_TURN_SOURCES } = await import('../extension/lib/session-materialization.mjs');
+  const common = await import('../extension/lib/common.mjs');
+  // Since Oct 2026 Hermes refuses every REST turn on a session stored as hermes_browser
+  // and refuses to relabel it, so the side panel must never create one.
+  assert.equal(restSessionCreateSource('hermes_browser'), 'api_server');
+  assert.equal(restSessionCreateSource('desktop'), 'api_server');
+  assert.equal(restSessionCreateSource(''), 'api_server');
+  assert.equal(restSessionCreateSource(undefined), 'api_server');
+  assert.equal(restSessionCreateSource('api_server'), 'api_server');
+  assert.equal(restSessionCreateSource(' Bot_Room '), 'bot_room');
+  assert.equal(common.REST_TURN_SOURCES, REST_TURN_SOURCES);
+  // The id, not the stored source, marks them as the Browser's (side panel and Hermes Assist).
+  assert.equal(common.isHermesBrowserOwnedSession({ id: 'hermes-browser-extension-20261019-abc123', source: 'api_server' }), true);
+  assert.equal(common.isHermesBrowserOwnedSession({ id: 'hermes-assist-mf3k2-0123456789ab', source: 'api_server' }), true);
+  assert.equal(common.isHermesBrowserOwnedSession({ id: 'telegram-42', source: 'api_server' }), false);
+  // Every side panel REST create uses it (first send, new chat, Hermes Assist).
+  const sidepanel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
+  const creates = sidepanel.split("apiFetch('/api/sessions', {").slice(1).map((rest) => rest.slice(0, 400))
+    .filter((body) => !body.includes("source: 'hermes_browser_bg'")); // /bg dispatch: never takes a turn here
+  assert.equal(creates.length, 2);
+  for (const body of creates) assert.match(body, /source: restSessionCreateSource\(settings\.sessionSource\)/);
+  assert.match(sidepanel, /createBody: \(\) => \(\{[^}]*source: restSessionCreateSource\(settings\.sessionSource\)/);
+});
+
+test('restTurnSourceRepair relabels sessions the gateway would refuse to run a REST turn on', async () => {
+  const { restTurnSourceRepair } = await import('../extension/lib/common.mjs');
+  assert.deepEqual(restTurnSourceRepair({ id: 'a', source: 'hermes_browser' }), { source: 'api_server' });
+  assert.deepEqual(restTurnSourceRepair({ session: { id: 'a', source: 'desktop' } }), { source: 'api_server' });
+  assert.equal(restTurnSourceRepair({ id: 'a', source: 'api_server' }), null);
+  assert.equal(restTurnSourceRepair({ id: 'a', source: 'bot_room' }), null);
+  assert.equal(restTurnSourceRepair({}), null);
+  assert.equal(restTurnSourceRepair(null), null);
+});
+
+test('a provider-less REST session row keeps the provider of the same model already chosen', async () => {
+  const { resolveAcknowledgedSessionModelBinding } = await import('../extension/lib/common.mjs');
+  const row = { modelId: 'gemini-3.8-flash-high', rawModelId: 'gemini-3.8-flash-high', provider: '' };
+  const chosen = { modelId: 'gemini-local::gemini-3.8-flash-high', rawModelId: 'gemini-3.8-flash-high', provider: 'gemini-local' };
+  // The reported case: no stored binding for a new chat yet; the row lost the provider, so the next
+  // turn went out with none and the gateway paired the Gemini model with its default Claude provider.
+  assert.equal(resolveAcknowledgedSessionModelBinding({ sessionBinding: row, currentBinding: chosen }).provider, 'gemini-local');
+  // A stored binding still wins, and a row that names its provider is still acknowledged as is.
+  const stored = { modelId: 'x::y', rawModelId: 'y', provider: 'x' };
+  assert.equal(resolveAcknowledgedSessionModelBinding({ sessionBinding: row, storedBinding: stored, currentBinding: chosen }).provider, 'x');
+  assert.equal(resolveAcknowledgedSessionModelBinding({ sessionProvider: 'openai', sessionBinding: { ...row, provider: 'openai' }, currentBinding: chosen }).provider, 'openai');
+  // A different model on the row is never given the chosen model's provider.
+  const other = { modelId: 'claude-haiku-5-5', rawModelId: 'claude-haiku-5-5', provider: '' };
+  assert.equal(resolveAcknowledgedSessionModelBinding({ sessionBinding: other, currentBinding: chosen }).provider, '');
+});
+
+test('a stored session binding that lost its provider borrows it from the panel choice of the same model', async () => {
+  const { resolveAcknowledgedSessionModelBinding } = await import('../extension/lib/common.mjs');
+  const providerless = { modelId: 'gemini-3.8-flash-high', rawModelId: 'gemini-3.8-flash-high', provider: '' };
+  const chosen = { modelId: 'custom:gemini-local::gemini-3.8-flash-high', rawModelId: 'gemini-3.8-flash-high', provider: 'custom:gemini-local' };
+  // The reported session: its stored binding was already provider-less, so a stored binding winning was not enough.
+  assert.equal(resolveAcknowledgedSessionModelBinding({ sessionBinding: providerless, storedBinding: providerless, currentBinding: chosen }).provider, 'custom:gemini-local');
+  // A stored binding with its own provider is never overridden.
+  const stored = { modelId: 'nous::gemini-3.8-flash-high', rawModelId: 'gemini-3.8-flash-high', provider: 'nous' };
+  assert.equal(resolveAcknowledgedSessionModelBinding({ sessionBinding: providerless, storedBinding: stored, currentBinding: chosen }).provider, 'nous');
+});
+
+test('the sole catalog provider of a model is found only when it is unambiguous', async () => {
+  const { soleCatalogProviderForModel } = await import('../extension/lib/common.mjs');
+  const catalog = [
+    { id: 'custom:gemini-local::gemini-3.8-flash-high', rawModelId: 'gemini-3.8-flash-high', provider: 'custom:gemini-local' },
+    { id: 'gemini-3.8-flash-high', rawModelId: 'gemini-3.8-flash-high', provider: '', gatewayAlias: true },
+    { id: 'a::shared', rawModelId: 'shared', provider: 'a' },
+    { id: 'b::shared', rawModelId: 'shared', provider: 'b' },
+  ];
+  assert.equal(soleCatalogProviderForModel(catalog, 'gemini-3.8-flash-high'), 'custom:gemini-local', 'an alias row does not count');
+  assert.equal(soleCatalogProviderForModel(catalog, 'shared'), '', 'two providers: no guess');
+  assert.equal(soleCatalogProviderForModel(catalog, 'missing'), '');
+  assert.equal(soleCatalogProviderForModel(catalog, ''), '');
+});
+
+test('a turn never leaves without a provider the catalog can name, and Stop opens its socket first', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
+  const slug = source.slice(source.indexOf('function currentModelProviderSlug()'), source.indexOf('\n}\n', source.indexOf('function currentModelProviderSlug()')));
+  assert.match(slug, /soleCatalogProviderForModel\(availableModels, currentModelRequestId\(\)\)/);
+  assert.match(slug, /gatewayAlias === true[\s\S]*?return '';/, 'a gateway alias is left to the gateway');
+  assert.match(source, /currentBinding: currentEffectiveModelBinding\(''\),/);
+  const stop = source.slice(source.indexOf('async function stopCurrentTurn()'), source.indexOf('const watched = attach ||', source.indexOf('async function stopCurrentTurn()')));
+  assert.match(stop, /liveSessionRows\.get\(viewedSessionId\)\?\.live === true[\s\S]*?await ensureActiveDashboardWsConnection\(\)/);
+});
+
+test('a Bot Chat keeps its source on a REST turn; other foreign sessions are still relabelled', async () => {
+  const { restTurnSourceRepair } = await import('../extension/lib/common.mjs');
+  assert.equal(restTurnSourceRepair({ session: { source: 'desktop', title: 'Bot Chat' } }), null);
+  assert.equal(restTurnSourceRepair({ source: 'desktop', title: 'Bot Chat #2', root_title: 'Bot Chat' }), null);
+  assert.deepEqual(restTurnSourceRepair({ source: 'desktop', title: 'Notes' }), { source: 'api_server' });
+});
+
+test('a gateway address typed without a scheme gets one instead of failing every request', async () => {
+  const { withGatewayScheme } = await import('../extension/lib/common.mjs');
+  assert.equal(withGatewayScheme('box.tailnet.ts.net:8642'), 'http://box.tailnet.ts.net:8642');
+  assert.equal(withGatewayScheme(' localhost:8642 '), 'http://localhost:8642');
+  assert.equal(withGatewayScheme('192.168.1.20:8642/v1'), 'http://192.168.1.20:8642/v1');
+  assert.equal(withGatewayScheme('agent.example.com:443'), 'https://agent.example.com:443');
+  assert.equal(withGatewayScheme('hermes.example.com', { secure: true }), 'https://hermes.example.com');
+  // The key travels in the clear only on a private network: a public host gets https://.
+  assert.equal(withGatewayScheme('agent.example.com:8642'), 'https://agent.example.com:8642');
+  assert.equal(withGatewayScheme('203.0.113.9:8642'), 'https://203.0.113.9:8642');
+  assert.equal(withGatewayScheme('172.32.0.1:8642'), 'https://172.32.0.1:8642');
+  for (const host of ['10.0.0.5:8642', '172.16.4.2:8642', '100.101.2.3:8642', '169.254.9.9:8642', '[::1]:8642',
+    '[fd12::5]:8642', 'nas:8642', 'nas.local:8642', 'pi.lan:8642', 'box.home.arpa', '127.0.0.1:8642']) {
+    assert.equal(withGatewayScheme(host), `http://${host}`, host);
+  }
+  // Anything that already names a scheme, and an empty field, are left as typed.
+  for (const kept of ['http://127.0.0.1:8642', 'https://agent.example.com', 'HTTPS://Agent.example.com', '']) {
+    assert.equal(withGatewayScheme(kept), kept);
+  }
+  const panel = await import('node:fs').then((fs) => fs.readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8'));
+  assert.match(panel, /const rawGatewayUrl = withGatewayScheme\(els\.gatewayUrlInput\.value/);
+  assert.match(panel, /typedUrl: withGatewayScheme\(els\.gatewayUrlInput\?\.value/);
+});
+
+test('renderMarkdown makes one character bold, struck or underscored, and keeps neighbours apart', () => {
+  assert.match(renderMarkdown('There are **3** letter r in it.'), /There are <strong>3<\/strong> letter r/);
+  assert.match(renderMarkdown('Price ~~5~~ 4'), /<del>5<\/del> 4/);
+  assert.match(renderMarkdown('**a** and **b**'), /<strong>a<\/strong> and <strong>b<\/strong>/);
+  assert.match(renderMarkdown('A **bold** word.'), /<strong>bold<\/strong>/);
+  assert.doesNotMatch(renderMarkdown('2 ** 3 is 8'), /<strong>/);
 });

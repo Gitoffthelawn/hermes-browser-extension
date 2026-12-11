@@ -113,21 +113,7 @@ test('askHermes and the dashboard attempt both stage images before prompt.submit
   assert.match(sidepanelSource, /attachments: turnAttachments = \[\]/);
   assert.match(
     sidepanelSource,
-    /if \(submitPrompt\) \{\s*void \(async \(\) => \{\s*try \{\s*await attachDashboardTurnImages\(client, sessionId, turnAttachments\);[\s\S]{0,400}WS_METHODS\.promptSubmit/,
+    /if \(submitPrompt\) \{\s*void \(async \(\) => \{\s*try \{\s*await attachDashboardTurnImages\(client, sessionId, turnAttachments\);[\s\S]{0,800}WS_METHODS\.promptSubmit/,
     'the attempt must attach images for the attempt session before submitting',
-  );
-});
-
-test('full-tab dashboard turns stage images before prompt.submit and stop inlining base64 text', () => {
-  const appSource = readFileSync(new URL('../extension/app.js', import.meta.url), 'utf8');
-  assert.match(appSource, /async function attachDashboardPromptImages\(client, sessionId, items = \[\]\)/);
-  assert.match(appSource, /WS_METHODS\.imageAttachBytes/);
-  assert.match(appSource, /content_base64: attachment\.dataUrl/);
-  assert.match(appSource, /function attachmentPrompt\(\{ inlineImageData = !usesDashboardTicketTransport\(\) \} = \{\}\)/);
-  assert.match(appSource, /signal: activeAbortController\.signal,\r?\n\s*attachments: turnAttachments,/);
-  assert.match(
-    appSource,
-    /if \(submitPrompt\) \{\s*void \(async \(\) => \{\s*try \{\s*await attachDashboardPromptImages\(connection\.client, sessionId, turnAttachments\);[\s\S]{0,400}WS_METHODS\.promptSubmit/,
-    'the full-tab attempt must attach images for the attempt session before submitting',
   );
 });

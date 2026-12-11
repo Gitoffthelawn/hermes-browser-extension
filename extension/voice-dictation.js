@@ -2,6 +2,8 @@ import {
   AUDIO_TRANSCRIBE_ENDPOINT,
   DEFAULT_SETTINGS,
   buildAudioTranscriptionBody,
+  dashboardVoiceFailureMessage,
+  normalizeGatewayMode,
   normalizeGatewayUrl,
   prepareOnDeviceSpeechRecognition,
   shouldFallbackToWebSpeechForTranscription,
@@ -9,16 +11,21 @@ import {
   shouldUseLocalDashboardAudioTranscription,
 } from './lib/common.mjs';
 import { initI18n, t, translateUiText } from './lib/i18n.mjs';
+import { applyPanelTheme, applyStoredPanelAppearance } from './lib/apply-stored-appearance.mjs';
+import { createVoiceWingbeat, createVoiceLevelSource } from './lib/voice-wingbeat.mjs';
+import { formatVoiceElapsed } from './lib/voice-capture.mjs';
 import {
   DEFAULT_GATEWAY_CAPABILITIES,
   normalizeGatewayCapabilities,
 } from './lib/capabilities.mjs';
 import {
+  fetchDashboardSessionToken,
   resolveDashboardTranscriptionBaseUrl,
   transcribeAudioViaDashboard,
 } from './lib/model-discovery.mjs';
 import { discoverLocalDashboardBaseUrl, readCachedRosterUrl } from './lib/desktop-roster.mjs';
 import { getBrowserApi } from './lib/browser-api.mjs';
+import { createWebappCredentialStore, keepSignedInEnabled } from './lib/webapp-credential.mjs';
 import { browserMicrophoneSettingsUrl, browserSpeechCloudFallbackAllowed, detectBrowserProduct } from './lib/browser-runtime.mjs';
 
 const browserApi = getBrowserApi();
@@ -33,6 +40,17 @@ const startButton = document.getElementById('startVoiceButton');
 const settingsButton = document.getElementById('openMicSettingsButton');
 const closeButton = document.getElementById('closeVoiceButton');
 const statusEl = document.getElementById('voiceStatus');
+const statusTitleEl = document.getElementById('voiceStatusTitle');
+const activityEl = document.getElementById('voiceActivity');
+const activityLabelEl = document.getElementById('voiceActivityLabel');
+const activityTimerEl = document.getElementById('voiceActivityTimer');
+let activityStartedAt = 0;
+let activityTimer = 0;
+let voiceLevelSource = null;
+const voiceWingbeat = createVoiceWingbeat(document.getElementById('voiceGlow'), {
+  level: () => voiceLevelSource?.level() || 0,
+  analyser: () => voiceLevelSource?.analyser || null,
+});
 
 const VOICE_DRAFT_STORAGE_KEY = 'hermesVoiceDraft';
 const VOICE_AUDIO_MIME_TYPES = Object.freeze([
@@ -45,6 +63,19 @@ const VOICE_AUDIO_MIME_TYPES = Object.freeze([
 ]);
 
 let settings = { ...DEFAULT_SETTINGS };
+// The Hermes Web sign-in the panel holds (storage.session, this browser run only) stands in for the
+// token a legacy dashboard injects into its page; the Webapp injects none. Read only, same origin only.
+const webappCredentials = createWebappCredentialStore({
+  storageSession: browserApi?.storage?.session,
+  isEnabled: () => keepSignedInEnabled(settings),
+});
+async function dashboardTokenFor(baseUrl = '') {
+  try {
+    return await webappCredentials.tokenFor(baseUrl, '');
+  } catch {
+    return '';
+  }
+}
 let capabilities = { ...DEFAULT_GATEWAY_CAPABILITIES };
 let recorder = null;
 let stream = null;
@@ -68,6 +99,7 @@ async function resolveVoicePageDashboardBaseUrl() {
     discover: async () => {
       const cached = await readCachedRosterUrl().catch(() => ({ url: '' }));
       return discoverLocalDashboardBaseUrl({
+        gatewayMode: normalizeGatewayMode(settings.gatewayMode),
         cachedUrl: cached?.url || '',
         cachedAt: Number(cached?.cachedAt || 0),
         gatewayUrl: normalizeGatewayUrl(settings.gatewayUrl),
@@ -79,13 +111,57 @@ async function resolveVoicePageDashboardBaseUrl() {
   return dashboardTranscriptionBaseUrl;
 }
 
+async function applyVoiceTheme() {
+  await applyPanelTheme(document.documentElement, settings, {
+    storageArea: browserApi?.storage?.local,
+    prefersDark: window.matchMedia('(prefers-color-scheme: dark)').matches,
+  });
+}
+
+// Composite statuses read "Headline\n\nDetail" in every locale. The headline
+// becomes the small label above the detail, so the box never shows a wall of text.
 function setStatus(message) {
-  if (statusEl) statusEl.textContent = translateUiText(message);
+  const text = String(translateUiText(message) ?? '');
+  const split = text.indexOf('\n\n');
+  const title = split > 0 ? text.slice(0, split) : '';
+  if (statusTitleEl) {
+    statusTitleEl.textContent = title;
+    statusTitleEl.hidden = !title;
+  }
+  if (statusEl) statusEl.textContent = title ? text.slice(split + 2) : text;
+}
+
+function renderActivityTimer() {
+  const elapsed = formatVoiceElapsed((Date.now() - activityStartedAt) / 1000);
+  if (activityTimerEl && activityTimerEl.textContent !== elapsed) activityTimerEl.textContent = elapsed;
+}
+
+// One place drives the glow and the dictation strip, the same pair the side
+// panel shows. The timer ticks once a second and only while recording.
+function showVoiceState(active, processing = false) {
+  voiceWingbeat.set({ active, processing });
+  const listening = active && !processing;
+  if (activityEl) {
+    activityEl.hidden = !(active || processing);
+    activityEl.classList.toggle('recording', listening);
+    activityEl.classList.toggle('transcribing', processing);
+  }
+  const label = translateUiText(processing ? 'Transcribing' : 'Dictating');
+  if (activityLabelEl && activityLabelEl.textContent !== label) activityLabelEl.textContent = label;
+  if (listening && !activityTimer) {
+    activityStartedAt = Date.now();
+    renderActivityTimer();
+    activityTimer = setInterval(renderActivityTimer, 1000);
+  } else if (!listening && activityTimer) {
+    clearInterval(activityTimer);
+    activityTimer = 0;
+  }
 }
 
 function setRecording(value, label = '') {
   recording = Boolean(value);
   document.body.classList.toggle('recording', recording);
+  showVoiceState(recording);
   if (startButton) startButton.textContent = recording
     ? `${translateUiText('Stop')}${label ? ` ${label}` : ''}`
     : translateUiText('Start dictation');
@@ -141,6 +217,8 @@ function canUseLocalDashboardStt() {
 }
 
 function stopStream() {
+  voiceLevelSource?.close();
+  voiceLevelSource = null;
   stream?.getTracks?.().forEach((track) => track.stop());
   stream = null;
 }
@@ -238,9 +316,10 @@ async function transcribeVoiceRecording(blob) {
       profile: settings.activeProfile,
       dataUrl,
       mimeType: blob.type || 'audio/webm',
+      dashboardToken: await dashboardTokenFor(baseUrl),
     });
     if (!result.ok) {
-      const error = new Error(result.error || 'Hermes Dashboard voice transcription failed.');
+      const error = new Error(dashboardVoiceFailureMessage(result));
       error.status = result.status;
       error.fallbackToWebSpeech = shouldFallbackToWebSpeechForTranscription(result.status);
       throw error;
@@ -399,6 +478,7 @@ async function startRecording() {
   setStatus('Voice mode: Hermes STT\n\nRequesting microphone access…');
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    voiceLevelSource = createVoiceLevelSource(stream);
     chunks = [];
     const mimeType = preferredVoiceMimeType();
     recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
@@ -423,6 +503,7 @@ async function startRecording() {
       }
       try {
         startButton.disabled = true;
+        showVoiceState(true, true);
         setStatus('Transcribing through your local Hermes gateway…');
         const transcript = await transcribeVoiceRecording(new Blob(recordingChunks, { type: recordingType }));
         if (!transcript) {
@@ -436,6 +517,7 @@ async function startRecording() {
         if (error?.fallbackToWebSpeech && await startBrowserSpeechFallback()) return;
         setStatus(t('voice.transcription_failed', { error: error?.message || String(error) }));
       } finally {
+        showVoiceState(recording);
         startButton.disabled = false;
       }
     };
@@ -465,9 +547,25 @@ function stopRecording() {
   return true;
 }
 
+// Mirror of the side panel's preflight: never record audio the Desktop
+// dashboard cannot transcribe; use on-device speech when it is unreachable.
+let dashboardSttProbe = { at: 0, ok: false };
+async function dashboardSttReachable() {
+  if (Date.now() - dashboardSttProbe.at < 30_000) return dashboardSttProbe.ok;
+  let ok = false;
+  try {
+    const baseUrl = await resolveVoicePageDashboardBaseUrl();
+    ok = Boolean(baseUrl) && Boolean(await fetchDashboardSessionToken({ baseUrl, timeoutMs: 1_500, dashboardToken: await dashboardTokenFor(baseUrl) }));
+  } catch {
+    ok = false;
+  }
+  dashboardSttProbe = { at: Date.now(), ok };
+  return ok;
+}
+
 async function startBestVoiceMode() {
   await loadCapabilities();
-  if (canUseHermesStt() || canUseLocalDashboardStt()) {
+  if (canUseHermesStt() || (canUseLocalDashboardStt() && await dashboardSttReachable())) {
     await startRecording();
     return;
   }
@@ -480,6 +578,7 @@ async function startBestVoiceMode() {
 }
 
 await initI18n();
+await applyStoredPanelAppearance(document.documentElement);
 
 startButton?.addEventListener('click', () => {
   if (recording) {
@@ -491,9 +590,11 @@ startButton?.addEventListener('click', () => {
 });
 settingsButton?.addEventListener('click', openMicrophoneSettings);
 closeButton?.addEventListener('click', () => window.close());
+window.addEventListener('pagehide', stopStream);
 
 try {
   const loadedFromExtensionStorage = await loadSettings();
+  await applyVoiceTheme();
   await loadCapabilities();
   if (!loadedFromExtensionStorage) {
     setStatus('Preview mode: load this page from the installed Hermes Browser Extension to use connected Hermes settings and voice dictation.');

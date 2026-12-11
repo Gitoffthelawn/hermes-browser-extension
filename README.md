@@ -2,171 +2,149 @@
 
 Browser-native side panel for [Hermes Agent](https://hermes-agent.nousresearch.com/docs) — connect active web context through a local gateway, Hermes Cloud, or a self-hosted remote gateway.
 
-> Created by **Jon Komet** (`@abundantbeing`). Community extension for Hermes Agent by Nous Research.
-
-<p align="center">
-  <a href="https://ko-fi.com/T8Z726J5YZ"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Jon Komet on Ko-fi" /></a>
-</p>
+> Created by **Jon Komet** (`@abundantbeing`). Community extension for [Hermes Agent](https://github.com/NousResearch/hermes-agent) by [Nous Research](https://nousresearch.com). MIT licensed.
 
 <p align="center">
   <img src="./assets/readme/hermes-browser-demo.gif" alt="Hermes Browser Extension demo showing the side panel reading browser context and composing a Hermes prompt" width="100%" />
 </p>
 
 <p align="center">
-  <strong>Public v0.3.2 · Load unpacked · Local / Hermes Cloud / Remote · Full Hermes runtime tools</strong><br />
-  Not on the Chrome Web Store yet.
+  <strong>v0.4.2 · Chromium and Firefox · Local / Hermes Cloud / Remote · Full Hermes runtime tools</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/abundantbeing/hermes-browser-extension/releases/latest"><img src="https://img.shields.io/github/v/release/abundantbeing/hermes-browser-extension?label=release&color=111111" alt="Latest release" /></a>
+  <a href="https://addons.mozilla.org/firefox/addon/hermes-browser-extension/"><img src="https://img.shields.io/amo/v/hermes-browser-extension?logo=firefoxbrowser&logoColor=white&label=Firefox%20Add-ons&color=FF7139" alt="Firefox Add-ons" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-111111" alt="MIT license" /></a>
+  <a href="https://github.com/NousResearch/hermes-agent"><img src="https://img.shields.io/badge/built%20for-Hermes%20Agent-111111" alt="Built for Hermes Agent" /></a>
+  <a href="https://nousresearch.com"><img src="https://img.shields.io/badge/ecosystem-Nous%20Research-111111" alt="Nous Research" /></a>
+  <a href="https://github.com/abundantbeing/hermes-browser-extension/stargazers"><img src="https://img.shields.io/github/stars/abundantbeing/hermes-browser-extension?color=111111" alt="GitHub stars" /></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=black" alt="JavaScript" />
+  <img src="https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=white" alt="HTML5" />
+  <img src="https://img.shields.io/badge/CSS-663399?logo=css&logoColor=white" alt="CSS" />
+  <img src="https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/Node.js-20%2B-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 20+" />
+  <img src="https://img.shields.io/badge/Manifest-V3-4285F4?logo=googlechrome&logoColor=white" alt="Manifest V3" />
+  <img src="https://img.shields.io/badge/Chromium-116%2B-4285F4?logo=googlechrome&logoColor=white" alt="Chromium 116+" />
+  <img src="https://img.shields.io/badge/Firefox-142%2B-FF7139?logo=firefoxbrowser&logoColor=white" alt="Firefox 142+" />
+</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/T8Z726J5YZ"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Jon Komet on Ko-fi" /></a>
 </p>
 
 ## What it is
 
-Hermes Browser Extension is not a browser chatbot. It is a Chrome/Edge/Chromium side panel for the real Hermes Agent runtime. Choose a local gateway, attach to a signed-in Hermes Cloud agent tab, or connect to a self-hosted remote API/dashboard. Local and remote API connections can use the models, tools, skills, sessions, memory, and MCP servers already configured in Hermes; Cloud and dashboard-ticket connections are intentionally Chat-only.
+Hermes Browser Extension is not a browser chatbot. It is a Chromium side panel or Firefox sidebar for the real Hermes Agent runtime. Hermes Control is complete on Chromium and restricted on Firefox, where it can read pages, open addresses and manage tabs but cannot click or type ([what works on Firefox](./guides/firefox.md)). Choose a local gateway, attach to a signed-in Hermes Cloud agent tab, or connect to a self-hosted remote API/dashboard. Local and remote API connections can use the models, tools, skills, sessions, memory, and MCP servers already configured in Hermes; Cloud and dashboard-ticket connections keep automatic page context off until you approve **Share page context with this connection** for that exact verified connection (explicit file and image attachments still send). Hermes Control on those transports needs a gateway that supports `browser.controller.register` over the dashboard socket; it cannot use the plugin's HTTP Control routes.
 
-This repo is specifically for the **Hermes Browser Extension**: the Chrome/Edge/Chromium side-panel integration for Hermes Agent.
+- **Bot Mode** brings your Hermes agent roster into the panel: switch agents, edit profiles, and run group chats where several agents reply in one room. **Current group-chat limitation:** page-context delivery is not yet reliable; do not assume group bots can see the active page. Hermes Control is not shown in group chats. Individual bot chats retain their existing page-context and control behavior. Chat-only and remote group turns do not capture page context.
+- **File attachments** show one card per file per message. Open previews the file, Open on computer reveals the original file's containing folder through local Hermes, and Save downloads a copy.
+- **Tab screenshot** stages the visible, approved page as an image attachment when you choose it from the attachment menu. Screenshots are never captured automatically.
+- **Hermes Control** sets which tabs Hermes may operate: This tab, Selected tabs, or a Task set of tabs you pick explicitly.
+- **Live sessions**: running chats are highlighted in Sessions. On gateways that expose live sessions, reopen a working chat to follow its reply and tool activity. Supported live sessions offer Steer, Queue, and Stop instead of idle send controls, and steers sent from another client appear in the followed transcript. On gateways with session authority, chats running in the CLI, Desktop or another window are listed too, and Stop is aimed at the run it was started for.
+- **Projects**: on a dashboard connection to a gateway with session authority, the sessions drawer has a Recents | Projects strip. List projects, open one, start a session in its folder, create a project from a folder path on the machine running Hermes, or move a session to another project or folder. Where the gateway cannot do this, the tab says why and Recents keeps working.
+- **Response style and chat layout**: Vivid UI (cards, tables and charts when they help), Rich text or Plain text, with bubbles on both sides or for your messages only. First-time setup walks through theme, font, style and layout, and ends with Connect to Hermes. Settings > Appearance & Themes can run it again. See [guides/haui-v1.md](./guides/haui-v1.md).
+- **Context**: each session's own context window, read from the gateway, with a ring in the composer. On gateways with session authority, Compact context replaces older messages with a summary and reads the session back before it says it worked.
+- **Capability states**: Settings > About & Diagnostics shows what this connection can do (available, cached, unsupported and so on), with the reason, source and age, and the support report prints the same rows.
+- **Tool activity**: a compact expandable list keeps calls out of the reply. Inspect individual calls, close the list without hiding thinking, and keep your place while activity updates.
+- **Message tools**: Copy, Edit, and Restore checkpoint on supported turns, with day dividers, message times, and theme-aware bubbles. History refreshes keep the current question in place when Hermes merges older and newer turns, without hiding genuine repeated messages.
+- **Reasoning effort**: a slider with tick marks, or buttons if you prefer. The choice is remembered. In a group chat each bot keeps its own effort.
+- **Hermes Assist** drafts beside supported text composers and never sends, posts, or submits for you. Its button beside a writing field carries the icon you pick in Settings > Hermes Assist (the wing, the staff or the Nous girl) and follows the page's light or dark theme.
+- **Read aloud**: every finished reply has a speaker button beside Copy that reads the answer only, and only when you press it. It uses your Hermes profile's voice when the dashboard is reachable on this computer, and the browser's own voice otherwise.
+- **Saved connections**: keep several gateways under Settings > Connections and switch between them from cards.
+- **Page comments**: pick an element, write a note, and queue pins beside Ask Hermes.
+- **Settings**: a category home opens one section at a time, with Back navigation, edited-category markers, and direct links from related controls.
+- **Appearance**: Light, Dark, or System mode, twelve themes, text zoom, and a font list. Everforest has forest greens and warm parchment; Classic Hermes has amber gold and navy; Anti-Nous has crimson, navy reading panels, and fine gold trim. Nous Light keeps its white shell and Nous Blue accents. Centered background artwork changes when you open the panel and scales with its width; sidecar illustrations rotate independently.
 
-### New in v0.3.2: Hermes Bot Mode, Multi-Agent Threads and Intelligent Tab Scoping
 
-v0.3.2 introduces **Hermes Bot Mode**, bringing your full Hermes multi-agent roster directly into the browser side panel:
-- **Instant Multi-Agent Switching**: Seamlessly toggle between default and named agent profiles. Switching an agent reloads that profile's model catalog and starts on its live default model (`/api/model/options?profile=`), and Desktop dashboard discovery uses known candidates, cached URLs, and open dashboard tabs.
-- **Desktop Names, Avatars, and Last Activity**: Bot Mode uses authenticated Desktop `profiles.list` metadata for display names, avatars, last-activity stamps, and existing Bot Chat identity instead of internal profile ids or public health-name lists.
-- **Existing Bot Chat Resume**: Opening a bot resumes that profile's existing hidden Bot Chat. Lookup failures stay fail-closed so the extension does not mint a duplicate chat.
-- **Group Chats & Collaborative Threads**: Synced multi-agent room projections, room-level thread tracking, and synchronized conversation histories without blank chat states.
-- **Truthful Page-Only Scoping & Zero Token Bloat**: By default, only the active browser tab is included (`1/N` tabs in prompt) and sent in the prompt envelope. All other open tabs remain strictly excluded, preventing context bloat and token waste.
-- **Interactive Multi-Tab In/Out Controls**: Click any tab to toggle it `IN` or `OUT` on demand, with a full-width **Page only** reset action and side-by-side **Include all tabs** and **AI Triage Tabs** controls.
-- **Multi-Keyword Tab Search**: Fast whitespace-token search filtering across tab titles and URLs with an active match count badge and keyboard navigation (`Enter` to toggle, `Escape` to clear).
-- **AI Tab Triage (`/sort-tabs`)**: Automated tab clustering by topic or project, duplicate domain/URL detection, and an actionable checklist of tabs recommended for closure.
-
-### Live browser control
-
-v0.3.0 added an opt-in MV3 controller for leased browser tabs, explicit approval gates for consequential or privileged actions, local HTML/PDF/localhost document access after approval, scoped artifact transfer, and reviewed workflow-to-skill drafts. Control remains bound to the exact controller, tab lease, frame, and document generation, and a Browser-bound request never falls back to an isolated browser backend.
-
-The release also keeps Hermes Assist, Hermes Web Alpha, session-scoped model routing, and the Browser Context Protocol introduced in v0.2.0.
-
-### Page comments
-
-**Comment on page** in the attach menu uses the existing red element picker. Click a target, write a note, and queue pins without filling the composer. Queued comments sit beside Ask Hermes until you send; the chat shows a compact summary while Hermes still receives the annotated targets, notes, and crops. Closing the side panel or pressing Esc cancels pick and comment chrome. The on-page comment card follows the active extension theme and can be dragged.
-
-### Chat transcript
-
-Hermes-managed session images (cache/`@image:`/`MEDIA:` paths) hydrate when you reopen a chat. Unsent composer text and attachments come back after you close and reopen the side panel in the same browser session. If Hermes spawns subagents, a live SUBAGENTS stack appears above the composer so you can watch, steer, or stop them. If the Browser socket goes quiet while Hermes is still working, the panel reconnects to the live turn instead of showing a dashboard timeout.
-
-### Hermes Assist
-
-Hermes Assist adds a compact, site-aware drafting panel beside supported text composers. It recognizes 31 writing environments and adapts its primary action to the surface—such as **Draft a reply**, **Draft a post**, or **Draft a message**—while preserving useful site-specific actions.
-
-Every model-backed action runs through the connected Hermes Agent. When the gateway advertises per-session model locking, Hermes Assist sends the exact selected provider/model and fails closed if Hermes does not acknowledge it. Released gateways without that contract use the active model configured in Hermes Agent and receive no unsupported override fields. Results are reviewed before use. Safe plain-text composers can apply a draft only after an explicit user action; framework-owned structured editors default to preview/copy. Hermes Assist never clicks Send/Post/Submit, navigates, purchases, or operates the page autonomously.
-
-Private surfaces use per-site context controls and conservative defaults. Browser context remains bounded, redacted, labeled as untrusted, and visible to the user before it is sent.
+The full list of changes per version lives in the [changelog](./CHANGELOG.md) and the [releases](https://github.com/abundantbeing/hermes-browser-extension/releases).
 
 ## Visual tour
 
-| Side panel | Theme settings | Local agents |
+Screenshots use the Mono theme in Dark mode.
+
+| Side panel | Bot chats | Edit a bot |
 | --- | --- | --- |
-| <img src="./assets/readme/hermes-browser-sidepanel.png" alt="Hermes Browser Extension side panel in Mono theme" width="300" /> | <img src="./assets/readme/hermes-browser-theme-picker-v017.png" alt="Hermes Browser Extension appearance settings with color mode and theme picker" width="300" /> | <img src="./assets/readme/hermes-browser-local-agents-v017.png" alt="Hermes Browser Extension settings with connected local agent picker" width="300" /> |
-| Browser behavior | Page-only context | Hermes compatibility |
-| <img src="./assets/readme/hermes-browser-browser-behavior.png" alt="Hermes Browser Extension browser behavior settings for auto naming, prompt context, and tab-attached panels" width="300" /> | <img src="./assets/readme/hermes-browser-context-scope.png" alt="Hermes Browser Extension context scope menu with Chat only, Follow active tab, and Page only controls" width="300" /> | <img src="./assets/readme/hermes-browser-compatibility.png" alt="Hermes Browser Extension compatibility panel showing fallback modes and connection security" width="300" /> |
-
-### Hermes Web
-
-Open the extension's full view for canonical Hermes sessions, model/runtime control, rich messages, generated media, and accurate session context telemetry in a browser-native workspace.
-
-Hermes Web Alpha currently uses token-backed **Local or Remote API** connections. Hermes Cloud Preview and ticketed remote-dashboard transports remain Chat-only in the side panel; live full-view dashboard handoff is not shipped yet.
-
-<p align="center">
-  <img src="./assets/readme/hermes-web-new-session.png" alt="Hermes Web in Nous Light mode showing a connected new-session workspace with session rail, composer, and context inspector" width="100%" />
-</p>
-
-<p align="center"><strong>Start a fresh canonical Hermes Web session</strong></p>
-
-<p align="center">
-  <img src="./assets/readme/hermes-web-settings-nine-themes.png" alt="Hermes Web settings in Nous Light mode showing all nine appearance themes" width="100%" />
-</p>
-
-<p align="center"><strong>Choose from nine themes with Light and Dark modes</strong></p>
-
-<p align="center">
-  <img src="./assets/readme/hermes-web-rich-chat.png" alt="Hermes Web in Nous Light mode showing user messages on the right, Hermes messages on the left, rich Markdown, a table, session rail, composer, and context meter" width="100%" />
-</p>
-
-<p align="center"><strong>Read rich Hermes responses while canonical history stays attached</strong></p>
-
-## Highlights
-
-- Adds **Hermes Web Alpha**, a full-page browser workspace for canonical Hermes sessions with a session rail, user-right/Hermes-left messages, safe rich Markdown, model/runtime controls, tools, skills, attachments, voice, active-run steering, generated media, and a context/activity/diagnostics inspector.
-- Chrome/Edge/Chromium MV3 side panel powered by the Side Panel API.
-- Matches Hermes Desktop's three connection choices: **Local gateway**, **Hermes Cloud**, and **Remote gateway**.
-- Connects to a configurable local or self-hosted remote Hermes API server. Default: `http://127.0.0.1:8642`.
-- Uses **Trusted Dashboard Attach** for Hermes Cloud: an explicitly selected, signed-in HTTPS agent tab mints a short-lived, single-use WebSocket ticket. Tickets stay memory-only and Cloud remains Chat-only.
-- Supports the same ticketed WebSocket path for a self-hosted remote dashboard when Remote gateway is selected with no API key.
-- Auto-syncs connected Hermes providers/models, profiles, skills, sessions, and capabilities.
-- Keeps runtime plugins available in the same Hermes session. For example, a connected social or messaging plugin can add account, post, and trend context while the extension supplies browser-page context.
-- Shows a Hermes compatibility panel so older gateways degrade into explicit fallback/manual modes instead of broken route errors.
-- Adds **Copy Diagnostics** for v0.3.0 support reports: browser family, version/build, extension origin, gateway origin, capability flags, context mode, selected model/provider, and last visible error with tokens/page content stripped.
-- Adds an optional **Hermes Browser Companion Plugin** that passively caches sanitized Browser Context Protocol metadata for Hermes tools/hooks without browser control, network calls, or API-server routes.
-- Adds `/meta` / `/metadata` / `/head` for truthful captured-page metadata analysis: it reports only what the Browser context actually contains and explicitly calls out metadata classes that were not captured.
-- Adds session controls for Browser work: create/switch sessions, copy session IDs, rename sessions, smart first-message titles, and compact on-brand session actions.
-- Adds Browser-scoped model control: Browser model choices and per-session bindings stay inside the extension and do not mutate Hermes global defaults.
-- Sends active tab/browser context into a persisted Hermes session, or switches to Chat only when you do not want browser context attached.
-- Adds a composer-header context menu for Chat only, following the active tab, pinning a specific tab, and choosing which open tabs appear in the prompt.
-- Opens as a tab-attached side panel by default, with a setting to keep the panel global across tabs.
-- Opens with a keyboard shortcut (`Alt+H` by default, customizable at `chrome://extensions/shortcuts`).
-- Keeps pinned-tab conversations isolated with per-tab local history and Hermes session bindings.
-- Adds quick commands for common browser-context work, including `/summarize`, `/explain`, `/rewrite`, `/tabs`, and `/action-items`.
-- Adds a collapsible “What Hermes saw” receipt after each sent turn for transparent context/debugging.
-- Shows a live Tool Activity Strip while Hermes streams, so tool calls appear as structured runtime activity instead of raw `[tool]` markdown appended into answers.
-- Classifies upstream Hermes runtime/tool exceptions as connected-with-warning diagnostics when the gateway is reachable, including the known Python `NoneType`/`int()` traceback class.
-- Adds **Comment on page**: pick an element, write a note, and queue pins beside Ask Hermes without dumping annotation text into the composer. Chat shows a compact summary; Hermes still receives the full annotated targets.
-- Named agent profiles load their own skill catalog instead of inheriting the default profile's slash commands.
-- Captures active tab title/URL, open tabs, selected text, readable page text, metadata, headings, forms, links, and buttons where available.
-- Supports voice dictation through Hermes audio transcription when available: the side panel shows Dictating with a timer and live meter, then transcribes on stop. Browser speech fallback is used when the connected runtime does not expose STT.
-- Reopens session images from Hermes-managed cache/image paths, including Telegram sessions that stored `image_url` cache files. Hermes-sent `MEDIA:` videos play when the dashboard can stream them.
-- Turns returned files into one-click cards: a produced PDF, HTML page, spreadsheet, document, archive, CSV, or image shows its name and type with **Open** (viewable kinds render in a new tab), **Open on computer** (downloads the file and launches the OS default app), and **Save**. A file the dashboard cannot read stays honest — the buttons are disabled and the reason is printed on the card.
-- Wraps webpage text as untrusted context before sending it to Hermes.
-- Streams Hermes responses and falls back to non-streaming chat when needed.
-- Includes Desktop-style appearance settings with Light/Dark/System mode and nine themes: Nous, Midnight, Ember, Mono, Cyberpunk, Slate, Senter Space, Aphrodite, and Solstice.
-- The start screen's local sidecar card shows a different illustration on every panel open, drawn from the bundled art set, and button hovers keep a visible outline in Light and Dark modes alike.
-- The update card watches its own build: when a rebuilt `dist/` is sitting on disk, the panel says **A newer build is on disk (built …). Reload to run it.** with a **Reload now** button instead of leaving you on stale code, checks the public repository once a day on its own, and states plainly that the in-place update needs a local checkout of this repository — with a **Download the latest release** link for anyone without one.
-- Adds generated-image reveal animation plus a lightbox with zoom, reset, open, and explicit download controls.
-- Omits credential-bearing tab URLs from prompt-facing context, including decoded/nested query or hash parameters and common signed-URL credentials/signatures.
-- Includes a localhost agent picker for switching between trusted local Hermes API gateway ports.
-- Live control is opt-in and limited to leased tabs. The extension still requests no `nativeMessaging`, cookies, history, bookmarks, or password-manager permissions. The `downloads` permission is used only when the user explicitly saves generated images or artifacts. Hermes Assist can place a reviewed draft into a supported focused composer only after an explicit user action and never submits it.
+| <img src="./assets/readme/hermes-browser-sidepanel.png" alt="Hermes Browser Extension side panel in Mono Dark, summarizing the pinned page in three bullets and then in two lines" width="300" /> | <img src="./assets/readme/hermes-browser-bot-chats.png" alt="Bot Mode group chat where four agents each answer one question in the Launch Room" width="300" /> | <img src="./assets/readme/hermes-browser-bot-profile.png" alt="Bot Mode profile editor with avatar, display title, and description" width="300" /> |
+| Theme settings | Local agents | Hermes Control |
+| <img src="./assets/readme/hermes-browser-theme-settings.png" alt="Appearance settings with text zoom, language, font, color mode, and built-in theme previews" width="300" /> | <img src="./assets/readme/hermes-browser-local-agents.png" alt="Agent Profile settings listing the verified agents from the connected gateway" width="300" /> | <img src="./assets/readme/hermes-browser-control.png" alt="Hermes Control dialog with an on light, tab scope, and the Apply, Turn off and Pause controls" width="300" /> |
 
 ## Requirements
 
-- Hermes Agent installed and working.
-- For Local or Remote API mode: Hermes Gateway/API server enabled locally or on a reachable remote machine. Hermes Cloud instead requires a signed-in HTTPS agent tab.
-- Node.js 20+.
-- Chrome, Edge, Brave, Comet, or another Chromium browser with Side Panel API support (Chrome 116+ baseline). Firefox 142+ is supported via [AMO](https://addons.mozilla.org/en-US/firefox/addon/hermes-browser-extension/), the Mozilla Add-ons listing. `npm run build:firefox` is for local/dev Firefox builds only.
+- Hermes Agent installed and working, with its API server key set (`API_SERVER_KEY`, 16 or more characters). Hermes Cloud instead needs a signed-in HTTPS agent tab.
+- Chrome, Edge, Brave, Comet, or another Chromium browser with Side Panel API support (Chrome 116+), or Firefox 142+ from [AMO](https://addons.mozilla.org/firefox/addon/hermes-browser-extension/), the Mozilla Add-ons listing.
+- Node.js 20+ to build the Chromium extension from source. `npm run build:firefox` is for local/dev Firefox builds only.
+- For Hermes Control on current Hermes: the extension's Hermes plugin (one command, below).
 
-## Compatibility matrix
+## Firefox scope
 
-| Surface | Supported in v0.3.2 | Fallback / note |
-| --- | --- | --- |
-| Chrome / Edge / Chromium 114+ side panel | Yes | Primary public support target. |
-| Brave / Comet / Chromium forks | Best-effort | Must expose the Chromium Side Panel API and extension clipboard permissions for Copy Diagnostics. |
-| Firefox | Install from [AMO](https://addons.mozilla.org/en-US/firefox/addon/hermes-browser-extension/) (Firefox 142+) | Mozilla signs it and Firefox auto-updates from AMO. `npm run build:firefox` / `npm run sign:firefox` are maintainer/local signing, not the public install path. Chrome/Edge/Chromium remain the primary public support target. |
-| Safari | Not shipped | Browser-family diagnostics exist, but no Safari package is included. |
-| Local Hermes API server | Yes | Default path: `http://127.0.0.1:8642`. |
-| Hermes Cloud | Yes, Trusted Dashboard Attach | Requires an active signed-in HTTPS Hermes Cloud agent tab. Uses a single-use WebSocket ticket and enforces Chat-only context. This is not a general cookie import or background account-discovery flow. |
-| Remote API server | Yes, explicit URL/token only | Use trusted LAN/Tailscale/VPN or HTTPS reverse proxy; do not expose Hermes naked to the internet. |
-| Self-hosted remote dashboard WebSocket | Best-effort | Select Remote gateway with an HTTPS dashboard URL and no API key. Chat/session/model path only; REST-only profile/skills/image-upload surfaces remain unavailable. |
-| Hermes Web full view | Local/Remote API alpha | Requires a token-backed Local or Remote API connection. Cloud Preview and ticketed remote-dashboard transports remain Chat-only in the side panel. |
-| Browser Context Protocol | Yes | Extension emits typed `hermes.browser.turn.v2` envelopes while retaining the v1 payload compatibility path. |
-| Hermes Assist | Yes, site-aware preview/review | 31 writing environments are recognized. Safe plain-text composers may apply after explicit review; structured/private surfaces can fall back to copy-only. Hermes Assist never submits. |
-| Page comments | Yes | Attach menu. Uses the red element picker. Queues beside Ask Hermes; chat shows a compact summary. |
-| Companion plugin | Optional functional context cache | `companion-plugin/` provides read-only tools/hooks for sanitized Browser context; not required for normal extension use. |
-| Browser control / Runs UI / debugger | Yes (Experimental) | Bounded, opt-in MV3 controller with per-tab leases, explicit user approval gates, and sensitive action classification. Requires compatible Hermes Agent controller support. |
-| Local HTML / PDF / localhost context and control | Yes, after approval | `file://` access also requires the browser's Allow access to file URLs switch. macOS and Windows file URLs share the same approval and lease model. |
-| `nativeMessaging` | No | Not requested or required. |
+Hermes Browser Extension on Firefox is a chat-and-context client with a restricted Hermes Control: pairing, the sidebar (declared with `sidebar_action`, not the Chromium side panel), streaming replies, attachments, and page-context capture all work, and Hermes Control can read the page, open addresses, scroll, take a screenshot you allow, and list, open, switch and close tabs. Firefox has no equivalent to Chromium's `debugger` API, so the Firefox package omits that permission, and that means no trusted input (no clicks, typing or key presses) and no control of controls inside frames on Firefox. Hermes Control says so when it is asked for one of those, and Settings > About & Diagnostics lists every Firefox limit before you start a task. The newer panel screens (first-time setup, Projects, capability states, Compact context) use no Chromium-only API, but they were not exercised in the Firefox sidebar for this release.
 
-### Firefox scope: chat and context only
+If you need Hermes to click or type on your behalf, load the extension in Chrome, Edge, Brave, or another Chromium browser. [guides/firefox.md](./guides/firefox.md) has the table of what is supported, limited, experimental and unavailable on each surface, and why; the general compatibility matrix is in [guides/connection-guide.md](./guides/connection-guide.md).
 
-Hermes Browser Extension on Firefox is a chat-and-context client: pairing, the side panel, streaming replies, attachments, and page-context capture all work, but **real-tab attach ("Hermes Control") is Chromium-only**. Firefox WebExtensions have no equivalent to Chromium's `debugger` API, which live tab control requires — the Firefox package omits that permission entirely rather than shipping control that cannot run. On Firefox the panel's control card reports Control unavailable with an explanation instead of failing silently.
+## Hermes Control
 
-If you need Hermes to click, type, scroll, or operate tabs on your behalf, load the extension in Chrome, Edge, Brave, or another Chromium browser.
+Hermes Control lets Hermes operate a tab you attach. It is opt-in and off until you turn it on. It is complete on Chromium; Firefox has a restricted version (no clicks, typing or frame control, see [guides/firefox.md](./guides/firefox.md)).
+
+- **Current Hermes needs the extension's Hermes plugin for it.** Hermes 0.22.5 and earlier carry Hermes Control themselves. Hermes builds from October 24, 2026 on (canary, and every release after 0.22.5) get it from the `hermes-browser-extension` plugin: run `hermes plugins install https://github.com/abundantbeing/hermes-browser-extension.git#companion-plugin --enable` (add `--profile <name>` per bot) and restart the gateway. [companion-plugin/README.md](./companion-plugin/README.md) lists everything it needs.
+- **Several tabs at once.** Hermes can list the tabs it may use, open pages in new background tabs, act in any of them by tab id without changing what you are looking at, close tabs (after asking you), and group the ones it opened. A link Hermes clicks that opens a new tab becomes a tab it can use, and every result says which tab it ran in.
+- **Background task tabs (opt in, Chromium).** Turn it on under Settings > Permissions & Control and a chat on your local Hermes gateway, including one from a messaging app, can open and work in its own tab group without you attaching a tab. Actions that may change the page wait for **Approve once** on the Hermes Control card, which names the background task tab; a rejection or timeout leaves the page unchanged. With no Hermes panel visibly showing that request, it opens a small approval window and the toolbar icon shows a badge. Opening a new task tab does not ask first, and the card does not bring the tab forward. It never touches your other tabs, and turning it off stops control. It needs the Hermes plugin at 0.4.1 or later.
+- **The attached tab is announced to the model.** Each turn tells Hermes the tab is ready and lists its interactive elements with refs, so the first click works without a separate snapshot or navigate step.
+- **Every action returns the updated page.** Click, type, scroll, and navigate give back a compact, redacted view of the page with fresh refs, so Hermes can chain steps.
+- **One debugger session per attached tab.** Chrome shows its debugging banner while a tab is attached. The session detaches when you detach the tab, pause or turn off control, or after 60 seconds without a command.
+- **Approvals still gate risky actions.** Actions that may change the page or tab set (click, type, fill, select, navigate, or opening or grouping tabs) wait for your approval, as do other consequential or privileged actions. Restricted pages and sensitive fields stay blocked.
+- **Frames are read and judged again at action time.** Hermes can reach controls inside same-site frames of an attached page, such as a live chat box. A frame on a restricted page is never read, and a click, type or hover is refused if the frame it would land in has moved to a restricted address since the page was read or is covered by one. Frames from another site, which Chrome runs in their own process, are not read or acted on.
 
 ## Quick start
 
-### 1. Clone and build
+There are four steps. Step 1 happens on the machine that runs Hermes; the rest happen in your browser. If Hermes runs anywhere other than this computer, follow [guides/connection-guide.md](./guides/connection-guide.md) for the address to use. That covers another machine, WSL, Docker, Tailscale, an SSH tunnel, a reverse proxy and named profiles.
+
+### 1. Give Hermes an API key
+
+Hermes serves the API the extension talks to once `API_SERVER_KEY` is set. It refuses a key shorter than 16 characters, even on `127.0.0.1`.
+
+1. Check whether a key is already set, and how long it is:
+
+   ```bash
+   hermes config get API_SERVER_KEY
+   hermes config get API_SERVER_KEY --raw | tr -d '\n' | wc -c
+   ```
+
+   The first command masks the value (`99e9...674b`, or `***` for a short one), so it can tell you only whether a key exists: `Config key not set: API_SERVER_KEY` means none. The second prints the real length without printing the key, and a usable key is 16 or more. On PowerShell, `(hermes config get API_SERVER_KEY --raw).Trim().Length` does the same.
+
+2. If the value is missing or shorter than 16 characters, set one:
+
+   ```bash
+   hermes config set API_SERVER_KEY "$(openssl rand -hex 32)"
+   ```
+
+   If a usable key is already there, **reuse it**. `config set` replaces the key: every other client still using the old key stops working. Only generate a new one when you mean to rotate.
+
+   Instead of `config set`, you can add `API_SERVER_KEY=<32+ random characters>` to the Hermes `.env` yourself; `hermes config env-path` shows where that file is.
+
+3. Restart the gateway and check it answers:
+
+   ```bash
+   hermes gateway restart
+   curl http://127.0.0.1:8642/health
+   ```
+
+   Use `hermes gateway run` instead of `restart` if you run Hermes in the foreground. If `hermes gateway status` says `Running manually, not as a system service`, `restart` stops the running gateway and then keeps running as the new one in your terminal; use `hermes gateway run --replace`, from a second terminal or with `nohup … &`, to swap it without tying up a shell. The `curl` line should answer with a small JSON status.
+
+To read the saved key, run `hermes config get API_SERVER_KEY --raw` in your own terminal. Keep it private; paste it into the extension in step 3.
+
+On Windows:
+- PowerShell has no `openssl`. The [connection guide](./guides/connection-guide.md#step-1-give-hermes-an-api-key) has a PowerShell line that makes a key.
+- `Copy_Hermes_Browser_API_Key.cmd` in this repository copies the saved key to the clipboard.
+
+You do not need to add the extension to `API_SERVER_CORS_ORIGINS`. Hermes refuses requests that carry an `Origin` header it doesn't list, and the extension removes that header from its own requests to your gateway.
+
+### 2. Install the extension
+
+**Chrome, Edge, Brave, Comet**
 
 ```bash
 git clone https://github.com/abundantbeing/hermes-browser-extension.git
@@ -175,190 +153,164 @@ npm install
 npm run build
 ```
 
-The loadable extension is generated at:
+1. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and select this repo's `dist/` folder: not the repo root and not `extension/`.
+4. Pin the Hermes icon and click it (or press Alt+H) to open the side panel.
 
-```text
-dist/
+On Windows, `Setup_Hermes_Browser_Extension.cmd --clip` builds the extension, opens your default browser's extensions page and copies your Hermes key to the clipboard (without `--clip` it does not touch the clipboard).
+
+`npm run build` regenerates `extension/lib/hermes-context-registry-data.mjs` from your installed Hermes, so `git status` shows that one tracked file as modified after every build. Discard it before you update, or `git pull` stops with *Your local changes would be overwritten* whenever a release refreshes that file:
+
+```bash
+git checkout -- extension/lib/hermes-context-registry-data.mjs
+git pull
+npm install
+npm run build
 ```
 
-### 2. Load unpacked in Chrome/Edge
+Then click **Reload** on the Hermes Browser Extension card.
 
-1. Open `chrome://extensions` or `edge://extensions`.
-2. Enable **Developer mode**.
-3. Click **Load unpacked**.
-4. Select this repo's `dist/` folder — not the repo root and not `extension/`.
-5. Pin/click the Hermes extension icon to open the side panel.
+**Firefox**
 
-After code updates, run `npm run build` again and click **Reload** on the Hermes Browser Extension card in the browser extensions page.
-
-### 3. Install in Firefox
-
-1. Open [AMO](https://addons.mozilla.org/en-US/firefox/addon/hermes-browser-extension/) in Firefox.
+1. Open [AMO](https://addons.mozilla.org/firefox/addon/hermes-browser-extension/) in Firefox.
 2. Click **Add to Firefox** and confirm the permission prompt.
 3. The extension opens in the Firefox sidebar (Ctrl+Shift+H).
 
-Because this package is Mozilla-hosted on AMO, Firefox receives future signed updates through AMO automatically. No separate update manifest or manual reinstall is required.
+AMO delivers signed updates automatically. Do not sideload the GitHub source zip or tar.gz: those are source archives, not a Firefox add-on.
 
-Do not sideload the GitHub source zip/tar.gz. Those are source archives, not a Firefox add-on.
+The Firefox add-on 0.4.1 still sends the `Origin` header. If its first message is refused with a 403, add the origin the panel names to `API_SERVER_CORS_ORIGINS`; see [If a message is refused with a 403](./guides/connection-guide.md#if-a-message-is-refused-with-a-403).
+
+### 3. Connect
+
+1. In the side panel, finish first-time setup and choose **Manual setup** on its last step. Later, use **Settings > Connections > Add**.
+2. Choose **Local gateway** (this computer), enter `http://127.0.0.1:8642` and paste the key from step 1.
+3. Click **Test connection**, then **Save settings**.
+4. Open a normal `https://` page and ask: `Summarize this page in one sentence.`
+
+The one-click **Connect to Hermes** button uses automatic pairing, which needs pairing routes that stock Hermes does not ship. On stock Hermes it tells you to use Manual setup, which is the path above.
+
+### 4. Optional: let Hermes operate your tabs
+
+Chat, page context, sessions, models and attachments work now. Two features need the extension's Hermes plugin:
+- **Hermes Control**: Hermes clicking, typing and working in tabs you attach.
+- **Background task tabs**.
+
+Install the plugin on the machine that runs Hermes, then restart the gateway. For a named bot, add `-p <profile>` before `plugins`.
+
+```bash
+hermes plugins install hermes-browser-extension --enable
+hermes gateway restart
+hermes plugins list
+```
+
+The catalog name installs the commit the Hermes catalog pinned (`hermes plugins info hermes-browser-extension` shows its Version). While that is plugin 0.4.1, it loads on Hermes 0.23.5 and newer but Hermes Control cannot attach: registration answers 503 *Session database unavailable*. If `hermes plugins list` shows 0.4.1 there, replace it with this repository's copy:
+
+```bash
+hermes plugins remove hermes-browser-extension
+hermes plugins install https://github.com/abundantbeing/hermes-browser-extension.git#companion-plugin --enable
+hermes gateway restart
+```
+
+Hermes 0.22.x has no plugin catalog, so use the repository URL there from the start.
+
+Then turn Hermes Control on under **Settings > Permissions & Control**. [companion-plugin/README.md](./companion-plugin/README.md) lists what the plugin needs and how to get its newest version.
+
+### Using an AI agent to set this up
+
+Point your agent at this repository and ask it to set the extension up for you. [guides/agent-setup.md](./guides/agent-setup.md) has the exact steps it should follow, including which ones only you can do in the browser.
 
 ## Connect to Hermes
 
-Settings exposes the same three product-level choices as Hermes Desktop:
+Settings offers the same three connection choices as Hermes Desktop:
 
 | Connection mode | Use it for | Transport and boundary |
 | --- | --- | --- |
-| **Local gateway** | Hermes running on this machine | Local API server, default `http://127.0.0.1:8642`, with a scoped browser token or `API_SERVER_KEY`. |
-| **Hermes Cloud** | A signed-in Hermes Cloud agent open in a normal browser tab | Trusted Dashboard Attach mints a short-lived, single-use WebSocket ticket from the active HTTPS agent tab. Chat-only; no page text, selected text, open-tab context, or attachments are sent. |
-| **Remote gateway** | A self-hosted Hermes backend on another machine or behind a trusted proxy | With a key: remote API server. Without a key: signed-in HTTPS dashboard ticket/WebSocket. |
+| **Local gateway** | Hermes running on this machine (including WSL2 and Docker with a published port), or another machine reached through an SSH tunnel | Local API server, default `http://127.0.0.1:8642`, with `API_SERVER_KEY`. |
+| **Hermes Cloud** | A signed-in Hermes Cloud agent open in a normal browser tab | Trusted Dashboard Attach mints a short-lived, single-use WebSocket ticket from the active HTTPS agent tab. Automatic page context stays off until you approve **Share page context with this connection** for that exact account; explicit file and image attachments still send; Hermes Control needs gateway support for `browser.controller.register` over the dashboard socket. |
+| **Remote gateway** | A self-hosted Hermes on another machine: Tailscale, a LAN or VPN, or an HTTPS reverse proxy | With a key: remote API server — use `https://` (`tailscale serve` or an HTTPS reverse proxy) plus the companion plugin for Hermes Control on attached tabs; plain `http://` to another machine refuses Control; background task tabs stay local-only. Without a key: signed-in HTTPS dashboard ticket/WebSocket; Hermes Control there needs gateway support for `browser.controller.register` over that socket (no plugin HTTP Control). |
 
-Existing installations migrate automatically: prior `local-api` settings become Local gateway, while prior `remote-api` and `remote-dashboard` settings remain Remote gateway. A legacy remote dashboard is never silently relabeled as Hermes Cloud.
+[guides/connection-guide.md](./guides/connection-guide.md) has the exact setup for each place Hermes can run:
+- this computer, WSL2 or Docker;
+- a VPS over Tailscale or an SSH tunnel;
+- another computer on your network;
+- an HTTPS reverse proxy;
+- named profiles;
+- Hermes Cloud, or a dashboard-only Hermes.
 
-### Local API server
+Existing installations migrate automatically:
+- Earlier `local-api` settings become Local gateway.
+- Earlier `remote-api` and `remote-dashboard` settings stay Remote gateway.
+- A legacy remote dashboard is never silently relabeled as Hermes Cloud.
 
-Local-only is the safest default. Put this in `~/.hermes/.env` on the machine running Hermes:
+### Saved connections
 
-```bash
-API_SERVER_ENABLED=true
-API_SERVER_HOST=127.0.0.1
-API_SERVER_PORT=8642
-API_SERVER_KEY=<your-api-server-key>
-API_SERVER_CORS_ORIGINS=chrome-extension://<your-extension-id>
-```
+**Settings > Connections** lists your saved connections as cards that show each one's kind and address. Select a card to switch.
 
-Start or restart the gateway:
+- **Add** walks you through a new connection:
+  - where it is: this computer, a remote gateway or Hermes Cloud;
+  - how you sign in: the browser, or an API key;
+  - its options: custom headers for a gateway behind an authenticating proxy, and a note for a gateway with its own certificate.
 
-```bash
-hermes gateway run
-```
+  The connection is tested before it is added. If the test fails, you can try again, open the address in a tab to accept its certificate, or add it untested.
+- **Options** changes the headers and the certificate note of the connection you are using.
+- **Rename** opens a name field in place.
+- **Delete** opens a window that lists your connections, so you choose which one to remove, and says what it removes.
 
-Verify the API server:
+Custom headers go with every request the extension makes to that address, streamed replies included, and to nothing else. A browser cannot put headers on the dashboard's live WebSocket connection.
 
-```bash
-HERMES_GATEWAY_URL=http://127.0.0.1:8642
-HERMES_API_TOKEN='<your-api-server-key-or-browser-token>'
-curl "$HERMES_GATEWAY_URL/health"
-curl -H "Authorization: Bearer $HERMES_API_TOKEN" "$HERMES_GATEWAY_URL/v1/models"
-```
+A private network needs nothing special. For a VPS or remote host with full Hermes Control, run `tailscale serve --bg 8642` (or put an HTTPS reverse proxy with WebSocket support in front of `127.0.0.1:8642`), install the [companion plugin](./companion-plugin/README.md) on that Hermes, add a **Remote gateway** at that `https://` address with your API key, and approve **Share page context** and **Hermes Control** in Settings (background task tabs stay local-only). Plain `http://` over Tailscale or WireGuard works for chat and consent-gated page context, but Hermes Control refuses remote `http://`. An SSH tunnel is a port on this computer, so add it as a **Local gateway** at `http://127.0.0.1:<tunnel port>` for Hermes Control and API transport only, not because Hermes runs locally. An extension cannot open an SSH session itself. **Local gateway** also discovers Hermes dashboards on this computer: stop the local Hermes gateway before you connect through a tunnel to a remote machine, or bots from both can mix. Page context over a tunnel **leaves this computer** for the remote Hermes; the extension still treats loopback URLs as local and **does not** show the remote **Share page context** gate (see the [SSH tunnel section](./guides/connection-guide.md#on-a-vps-or-another-computer-over-an-ssh-tunnel)).
 
-Then in the extension side panel:
+Each entry keeps its own gateway address, API key and dashboard settings in browser-local storage. Your existing setup becomes the first entry. Only one saved connection is active at a time. Switching:
+- saves the current settings and closes the old connection;
+- reloads the panel with a fresh chat on the selected gateway.
 
-1. Click **Connect to Hermes** and approve locally if your Hermes Desktop/gateway supports the approval flow.
-2. If approval is not available yet, click **Manual setup**.
-3. Choose **Local gateway**.
-4. Use Gateway URL `http://127.0.0.1:8642`.
-5. Paste your scoped browser token or `API_SERVER_KEY`.
-6. Click **Test connection**, then **Save settings**.
-7. Open a normal `https://` page and ask: `Summarize this page in one sentence.`
+Earlier conversations stay in that gateway's session list. Turn Hermes Control on again when you need it on the new connection.
 
-### Remote API server
-
-For a remote Hermes machine, bind the API server to a reachable trusted interface and keep CORS narrow:
-
-```bash
-API_SERVER_ENABLED=true
-API_SERVER_HOST=0.0.0.0
-API_SERVER_PORT=8642
-API_SERVER_KEY=<your-api-server-key>
-API_SERVER_CORS_ORIGINS=chrome-extension://<your-extension-id>
-```
-
-Use a private same-LAN/Tailscale/VPN host with HTTP, or put the API server behind a trusted HTTPS reverse proxy for public/proxied access. Do **not** expose the Hermes API server naked to the public internet. The Hermes API server can access the real Hermes runtime and tools.
-
-Examples:
-
-```text
-http://192.168.1.50:8642
-http://hermes-desktop.local:8642
-https://hermes.example.com
-```
-
-In the extension side panel:
-
-1. Choose **Remote gateway**.
-2. Paste the remote API URL, including `http://` or `https://`.
-3. Paste the API key/browser token.
-4. Click **Test connection**.
-
-With a key present, Remote means **Remote API server** and does not force HTTPS. With the key blank, Remote means **Remote dashboard WebSocket** and requires an `https://` dashboard URL.
-
-### Hermes Cloud Preview
-
-Hermes Cloud Preview uses **Trusted Dashboard Attach**:
-
-1. Open your Hermes Cloud agent in a normal browser tab and sign in.
-2. Keep that fully loaded HTTPS agent tab active.
-3. Open extension Settings and choose **Hermes Cloud Preview**.
-4. Click **Connect to Hermes** or **Test connection**.
-
-The extension binds trust to that exact active tab and HTTPS origin, verifies the tab again before minting, mints a short-lived single-use WebSocket ticket in the page, and verifies the WebSocket handshake before reporting success. The ticket is kept in memory only and is never persisted or logged. Cloud never falls back to localhost or a stored Local API token.
-
-Hermes Cloud is **Chat-only** in this release. Browser page text, selected text, open-tab context, and attachments are disabled for this mode. The extension does not read dashboard cookies, store a Cloud password, or add `cookies` or `nativeMessaging` permissions.
-
-If the connected Cloud agent does not expose `/api/auth/ws-ticket`, `/api/ws`, or the required session/model RPC methods, the extension reports the missing capability and leaves Local/Remote settings untouched. Update that agent's Hermes runtime using the [official Hermes Agent installation and update docs](https://hermes-agent.nousresearch.com/docs/getting-started/installation). It never redirects Cloud to `127.0.0.1` as a fallback.
-
-### Self-hosted remote dashboard mode, no API server
-
-If you run Hermes elsewhere and only expose the OAuth-gated dashboard, select **Remote gateway**, enter the dashboard's `https://` URL, and leave the API key blank. With no key, the extension connects over the dashboard's `/api/ws` socket instead of the REST API server. This remains a Remote gateway connection; it is not automatically relabeled as Hermes Cloud.
-
-Auth uses a single-use WebSocket ticket minted from a signed-in dashboard tab:
-
-- Open the dashboard URL in a normal browser tab and sign in, and keep that tab around.
-- The extension mints the ticket first-party from that tab, then opens the socket.
-- **Test connection** opens the socket and loads models, which confirms the whole path.
-
-Limitations in this mode: image attachments are inline-only, and the skills/profiles lists are unavailable because those are REST-only and the dashboard's REST surface is not reachable cross-origin.
-
-## What syncs after connection
-
-After a Local or Remote API connection, the side panel loads from the connected Hermes gateway:
-
-- `/v1/models` — all providers/models Hermes can enumerate, including provider-qualified IDs.
-- `/api/sessions` — recent Hermes sessions grouped by source.
-- `/v1/skills` — slash-command skill suggestions in the composer. If that route is empty or unavailable, Local connections recover the catalog from the dashboard profile snapshot (`profiles.describe`). Named profiles never inherit the default catalog; switching profiles refreshes that profile's own skills.
-- `/api/model/options` — provider/model catalog, including the live default for the active profile. Switching profiles in Settings or Bot Mode reloads this catalog and pins that profile's default model.
-- `/v1/profiles` — profile picker when the gateway exposes profile metadata.
-- `/v1/capabilities` — feature flags such as audio transcription and Browser upload support.
-
-The DOM/context chip should show a non-zero page-context count on normal readable pages. Browser internal pages such as `chrome://extensions` are intentionally restricted.
-
-### Context window and compaction
-
-Context compression remains owned by Hermes Agent, using each runtime's effective context window and configured compression threshold.
-
-The side panel shows the numbers the runtime actually reports rather than a guess: it requests the session context breakdown over the dashboard socket (`session.context_breakdown`) and follows the live `session.usage` stream, rendering the runtime's used/limit figures plus its per-category breakdown (system prompt, tool definitions, subagent definitions, memory, conversation). `session.usage` reports its own provenance (`provider_usage`, `provider_usage_plus_estimate`, or `local_estimate`), and the panel labels which one it is showing. Gateway-reported compression counts are displayed as reported.
-
-When a gateway exposes only the classic session-row fields (`last_prompt_tokens`, `threshold_tokens`, `context_length`, `usage_percent`, `compression_count`), those are used instead, and gateways older still fall back to a clearly labelled local next-request estimate.
-
-- The extension does not hardcode an 85% threshold; it honors the connected user's/runtime's value.
-- Reaching the threshold is shown as **Compaction due on the next Hermes turn**. Hermes performs its normal pre-model-call compression and the client refreshes telemetry afterward.
-- Legacy sessions already beyond a model limit are labeled honestly and allowed to recover through Hermes' pre-turn compressor.
-- Older gateways without runtime telemetry use a clearly labeled local estimate. The client never treats cumulative lifetime token spend as live prompt context and never truncates/summarizes canonical history itself.
-
-## Install with Hermes / Computer Use
-
-You can ask Hermes to help install it:
-
-```text
-Install Hermes Browser Extension from https://github.com/abundantbeing/hermes-browser-extension. Clone it, run npm install, run npm run build, then use computer use to open chrome://extensions, enable Developer mode, and load the dist folder unpacked. Help me choose Local gateway, Hermes Cloud through my active signed-in agent tab, or a self-hosted Remote gateway. Do not reveal, print, screenshot, or commit any API key or WebSocket ticket.
-```
+Do **not** expose the Hermes API server naked to the public internet: it runs the real Hermes, with its tools. Keep it on `127.0.0.1` and reach it through Tailscale, an SSH tunnel or an HTTPS reverse proxy.
 
 ## Security model
 
-Hermes Browser Extension is intentionally conservative in v0.3.0:
+Hermes Browser Extension is intentionally conservative:
 
 - Local gateway by default; remote API server support requires an explicit URL, token, and CORS allowlist.
 - Hermes Cloud and self-hosted dashboard attach require an explicit HTTPS origin, the exact active signed-in tab, and a short-lived single-use WebSocket ticket kept only in memory.
-- Cloud/dashboard-ticket connections are Chat-only and cannot send browser page text, selected text, open-tab context, or attachments.
+- Cloud and dashboard-ticket connections fail closed and keep automatic browser page text, selected text, and open-tab context off until you approve **Share page context with this connection** for that exact verified origin, account, profile, and transport; explicit user-chosen attachments still send, and Hermes Control there requires gateway support for `browser.controller.register` over the dashboard socket (the plugin's HTTP Control routes are not used).
 - Strong bearer/API key required for API access.
-- Page content is wrapped as untrusted context before it reaches Hermes.
+- Page content is wrapped as untrusted context before it reaches Hermes, and the common ways to hide text from you (CSS, transparent or zero-size text, unreachable placement, comments) are filtered out. That narrows what a page can slip in but does not catch every trick, so the model still sees page text as untrusted. A trap page with hidden instructions is part of the tests.
 - Credential-bearing URLs are omitted from active, selected, open-tab, pinned-scope, prompt, receipt, and payload-hash surfaces.
-- Read-only browser context capture and no autonomous page control. Hermes Assist may insert a reviewed draft into a supported focused composer only after an explicit user action; it never clicks Send/Post/Submit, navigates, checks out, or performs browser-control workflows.
-- No `debugger`, `nativeMessaging`, `cookies`, `history`, or `bookmarks` permissions. `downloads` is limited to explicit user-requested generated-image/artifact saves.
+- Page context capture is read-only. Page control exists only through opt-in Hermes Control (complete on Chromium, restricted on Firefox), which acts on tabs you attach and pauses risky actions for approval. Hermes Assist may insert a reviewed draft into a supported focused composer only after an explicit user action; it never clicks Send/Post/Submit, navigates, checks out, or performs browser-control workflows.
+- Chromium builds request `debugger` for opt-in Hermes Control; Firefox builds omit it. No `nativeMessaging`, `cookies`, `history`, or `bookmarks` permissions. `downloads` is limited to explicit user-requested generated-image/artifact saves.
 - Restricted pages include browser internals, extension pages, and obvious banking/crypto/password/payment/health/government-tax categories.
+
+Before you turn on Hermes Control, read [**Using the Hermes Browser Extension safely**](guides/security.md): what an agent in your browser can and cannot do, and a setup that keeps a mistake small.
 
 See [`SECURITY.md`](SECURITY.md), [`PERMISSIONS.md`](PERMISSIONS.md), [`DATA-FLOW.md`](DATA-FLOW.md), and [`PRIVACY.md`](PRIVACY.md) for details.
 
 ## Troubleshooting
+
+### Self-hosted LAN or router dashboards look blank
+
+Some self-hosted dashboards (router admin UIs, Clash or mihomo panels, other Vue or workbox PWAs on private IP addresses) can stop painting when a browser extension injects heavy page scripts at `document_idle`. Hermes now skips its page-context bundle on private and LAN hosts by default. Chat, Hermes Control, and Hermes Web launch still work; only Assist, extraction, and inline page helpers stay off until you opt in.
+
+In **Settings → Permissions → Private and LAN pages**, turn on **Run page scripts on private and LAN sites** when you want page context on those addresses. To block page scripts on a specific origin (public or private), add it under **Exclude these origins from page scripts** (one origin per line, for example `https://192.168.8.1:9443`). The side panel explains when page context is skipped on the active tab.
+
+Private or LAN hosts (the same classifier the extension and guard use):
+
+| Kind | Examples |
+| --- | --- |
+| IPv4 loopback | `127.0.0.0/8` (including `127.0.0.2`) |
+| RFC1918 | `10.0.0.0/8`, `172.16.0.0–172.31.255.0`, `192.168.0.0/16` |
+| Link-local / CGNAT | `169.254.0.0/16`, Tailscale `100.64.0.0/10` (`100.64.x.x–100.127.x.x`) |
+| IPv6 loopback / ULA / link-local | `::1`, `fc00::/7`, `fe80::/10` |
+| Local names | `localhost`, `*.localhost`, `*.local`, `*.lan`, `*.internal`, `*.home.arpa`, `*.ts.net` |
+| Single-label hostnames | names with no dots (for example a machine name on the LAN) |
+
+Port-specific excludes (for example `https://example.com:9443`) are enforced at runtime in the install guard, not via registration match patterns, so other ports on the same host stay eligible for page scripts unless you exclude them too.
+
+### Tools available to the agent
+
+Tools available to the agent come from your Hermes setup. See the [Hermes docs](https://hermes-agent.nousresearch.com/docs).
 
 ### I loaded the extension but nothing works
 
@@ -366,102 +318,54 @@ Make sure you loaded `dist/`, not the repo root. The selected folder must contai
 
 ### Chrome still shows an older version after updating
 
-The browser is still using an old unpacked folder or an unpacked extension card that was not reloaded. For v0.3.2, the source manifest, built `dist/` manifest, and release archive should all contain `manifest.json` version `0.3.2`.
+The browser is still using an old unpacked folder or an unpacked extension card that was not reloaded. For v0.4.2, the source manifest, built `dist/` manifest, and release archive should all contain `manifest.json` version `0.4.2`.
 
 Fix:
 
-1. Extract/download the v0.3.2 release or run `npm run build` locally.
+1. Extract/download the v0.4.2 release or run `npm run build` locally.
 2. Open `chrome://extensions` or `edge://extensions`.
 3. On the Hermes Browser Extension card, click **Reload**.
-4. If it still shows an older version, click **Remove**, then **Load unpacked** again and select the fresh v0.3.2 `dist/` folder.
+4. If it still shows an older version, click **Remove**, then **Load unpacked** again and select the fresh v0.4.2 `dist/` folder.
 5. Click **service worker** / **Inspect views** only for debugging; it is not the version source.
+
+### Skills or profiles do not load
+
+Startup shows Skills and Profiles separately. A current Hermes connection can load profiles and skills through its API routes when no dashboard is available. Older connections keep the dashboard path, and a missing route preserves the last loaded details instead of clearing them. A connected gateway does not guarantee that every catalog route is available, and each route is advertised on its own.
+
+Images attached earlier in a session load again when the gateway serves its stored files. On a gateway that does not, the panel keeps the previews it still has and shows the file names for the rest.
+
+After the Hermes backend is responding again, reopen the panel or use **Test connection** to retry. Existing skills and profiles are not deleted by a catalog timeout.
+
+### Voice dictation records but no text appears
+
+Hermes transcription needs an advertised API transcription route or a reachable dashboard transcription route. If neither is available, the panel uses browser speech when that browser supports it. A slow or unavailable browser speech download now falls through instead of leaving the click waiting, but browser speech itself depends on the browser.
+
+### A reply is not read aloud
+
+The speaker button beside Copy reads the finished reply aloud when you press it. With the Hermes dashboard reachable on this computer it uses your Hermes profile's own voice (the `tts` setting of that profile) through the dashboard's `/api/audio/speak` route; otherwise it uses the browser's speech voices, which are the ones your operating system offers. Settings → About & Diagnostics shows a **Voice (read aloud)** row naming the route in use: Gateway TTS, Browser speech or None. If Hermes has no voice set up or cannot make the audio, that row says the last read fell back to the browser's voice and gives Hermes' reason.
 
 ### Filing a support issue
 
 Open Settings → **Support diagnostics** → **Copy Diagnostics** and paste the report into the GitHub issue or support thread.
 
-The copied block includes version/build, browser family, gateway origin, connection state, runtime capability flags, selected model/provider, context mode, extractor mode, and last visible error. It intentionally excludes API keys, bearer tokens, cookies, page text, selected text, tab titles, and full tab URLs.
+The copied block includes version/build, browser family, gateway origin, connection state, each capability's state, source, age and reason, selected model/provider, context mode, extractor mode, last visible error, and a bounded gateway failure classification when available. It intentionally excludes API keys, bearer tokens, cookies, page text, selected text, tab titles, raw tracebacks, local paths, and full tab URLs.
 
 ### The side panel says it cannot connect
 
-Check that Hermes Gateway/API server is running and reachable from the browser:
+[guides/troubleshooting.md](./guides/troubleshooting.md#cannot-connect) lists each connection message and its fix. Start with these two checks on the machine that runs Hermes:
 
 ```bash
 curl http://127.0.0.1:8642/health
-# or, for remote mode:
-curl http://<trusted-remote-host>:8642/health
+curl -H "Authorization: Bearer <API_SERVER_KEY>" http://127.0.0.1:8642/v1/models
 ```
 
-If `/v1/models` fails, check `API_SERVER_KEY`, the extension's stored API key/browser token, and `API_SERVER_CORS_ORIGINS`. For remote mode, the browser extension origin (`chrome-extension://<id>`) must be allowlisted on the Hermes machine.
+- **The first command gets no answer:** the gateway or its API server is not running. Set `API_SERVER_KEY` (16 or more characters), restart the gateway, and check the address and port.
+- **The second command returns 401:** the key does not match. Paste the key from the Hermes `.env` into the extension again; `hermes config env-path` shows where that file is. For a named profile, use the listener key from the default `.env` and keep every profile's key aligned with it (see [named profiles](./guides/connection-guide.md#several-hermes-bots-named-profiles)).
+- **A message is refused with a 403 and no error body:** your browser sent the `Origin` header Hermes refuses. Add the origin the panel names to `API_SERVER_CORS_ORIGINS` and restart the gateway.
 
-### The side panel shows a runtime warning but still says connected
+Sometimes the browser only reports a failed fetch. It then cannot tell whether the gateway refused the connection, blocked the request, or received the message before the response was lost. The side panel keeps your draft and offers **Check connection**, and it never resends on its own. Check the session history before you send again: a lost response can hide a message that did arrive, and sending it twice would duplicate the turn.
 
-v0.3.0 separates gateway reachability from upstream Hermes runtime/tool failures. If `/health` works but Hermes raises a runtime traceback, the Browser stays connected and shows the warning instead of turning the whole connection red.
-
-For tracebacks like `int() argument must be a string, a bytes-like object or a real number, not 'NoneType'`, check the Hermes Agent logs on the machine running the gateway. If the traceback mentions `computer_use` or `cua-driver`, run:
-
-```bash
-hermes computer-use doctor
-```
-
-That diagnostic belongs to the Hermes runtime/tool layer, not to Browser extension packaging or Chrome permissions.
-
-### Native Hermes computer use is not working
-
-Hermes Browser Extension does not request browser-control permissions and does not drive pages itself. Native desktop control comes from Hermes Agent's `computer_use` toolset via `cua-driver`.
-
-On the machine running Hermes, verify computer use directly:
-
-```bash
-hermes tools list
-hermes computer-use status
-hermes computer-use doctor
-```
-
-If `doctor` says the driver is missing:
-
-```bash
-hermes computer-use install
-```
-
-Then start a fresh Hermes session with the toolset enabled:
-
-```bash
-hermes -t computer_use chat
-```
-
-Common blockers from the Hermes docs:
-
-- Windows over SSH runs in Session 0 and cannot see the interactive desktop; use the console/RDP session or the cua-driver Windows autostart pattern.
-- Elevated/admin windows cannot be driven by a normal-integrity Hermes process on Windows.
-- macOS needs Accessibility + Screen Recording permissions.
-- Linux needs a reachable X11/Wayland display and AT-SPI.
-
-### The DOM chip says `0 chars`
-
-Open a normal `https://` page and refresh context. Browser internal pages (`chrome://`, `edge://`, extension pages, devtools, etc.) are restricted by design.
-
-### Microphone says blocked or voice dictation does not start
-
-Chromium side panels can suppress microphone permission prompts. Hermes Browser Extension handles this with capability-gated voice modes:
-
-- **Hermes STT** when the connected Hermes runtime advertises audio transcription.
-- **Browser speech fallback** when Hermes STT is unavailable and Chromium exposes Web Speech.
-- A visible **Hermes Voice Dictation** tab when the side panel cannot capture the mic directly.
-
-Suggested flow:
-
-1. Click the mic button in the side panel.
-2. If the side panel cannot capture the mic, a **Hermes Voice Dictation** tab opens.
-3. In that tab, click **Start dictation**. This click is the permission gesture Chromium expects.
-4. Speak, then click **Stop + transcribe** or **Stop speech** depending on the active mode.
-5. The transcript is sent back to the side panel composer automatically.
-
-If Chromium still says the mic is blocked, click **Open microphone settings** in the voice tab and set Microphone to **Allow** for `chrome-extension://<the Hermes extension id>/`, then return to the voice tab and try again.
-
-### The first-run Connect flow is unavailable
-
-Use **Manual setup** and choose Local gateway, Hermes Cloud, or Remote gateway. Local/Remote API connections use a Gateway URL and API key; Cloud and dashboard-ticket connections require the signed-in HTTPS dashboard tab. The native Desktop approval flow is still evolving during alpha.
+More troubleshooting, including runtime warnings and native Hermes computer use, is in [guides/troubleshooting.md](./guides/troubleshooting.md).
 
 ## Development
 
@@ -474,40 +378,12 @@ npm run build
 npm run package
 ```
 
-Project layout:
-
 ```text
-extension/
-  manifest.json       MV3 extension manifest
-  app.html            Hermes Web full-page workspace
-  app.css             Hermes Web shell and conversation styling
-  app.js              canonical sessions, models, tools, media, and full-view runtime
-  background.js       side panel behavior
-  content.js          page context collector
-  sidepanel.html      side panel UI
-  sidepanel.css       side panel styling
-  sidepanel.js        Hermes API client + UI state
-  voice-dictation.*   visible extension voice recorder fallback for blocked side-panel mic capture
-  request-permissions.* visible extension mic-permission helper page
-  sidepanel-preview.html static visual QA preview
-  assets/             local Hermes fonts, icons, and imagery
-  lib/browser-context-protocol.mjs versioned read-only browser context protocol helpers
-  lib/runtime-events.mjs stable runtime/tool event names for Browser UI normalization
-  lib/support-diagnostics.mjs redacted Copy Diagnostics support report helpers
-  lib/connection-modes.mjs versioned Local / Cloud / Remote schema and compatibility migration
-  lib/connection-controller.mjs generation-safe connection state controller
-  lib/connection-dispatch.mjs maps Local / Cloud / Remote settings to the correct connect action
-  lib/cloud-agent-tab.mjs trusted signed-in Cloud tab selection and validation
-  lib/image-viewer.mjs generated-image lightbox state and zoom controls
-  lib/common.mjs      shared prompt/context/security utilities
-companion-plugin/     optional fail-soft Browser companion plugin with read-only context cache tools/hooks
-scripts/
-  build.mjs           copies extension/ to dist/
-  build-firefox.mjs   produces the Firefox package at dist/firefox/
-  check-manifest.mjs  validates required manifest assets/permissions
-  package.mjs         creates artifacts/hermes-browser-extension.tar.gz
-tests/
-  common.test.mjs     utility behavior tests
+extension/          MV3 source: sidepanel, background worker, content scripts, lib/
+companion-plugin/   the Hermes plugin (hermes-browser-extension): Hermes Control on current Hermes, browser-context tools and hooks (see its README.md and install.md)
+scripts/            build, Firefox packaging, manifest checks
+tests/              node:test suite
+dist/               generated unpacked build (load this one)
 ```
 
 ## Relationship to Hermes Agent
@@ -532,11 +408,11 @@ Useful links:
 
 ## Contributors
 
-External contributions that have shipped are credited in [`CONTRIBUTORS.md`](CONTRIBUTORS.md).
+External contributions that have shipped are credited in [`CONTRIBUTORS.md`](CONTRIBUTORS.md). Interface icons are [pixelarticons](https://github.com/halfmage/pixelarticons) (MIT); its licence ships in `extension/assets/icons/pixel/`. **Rules** signature typefaces (Blaze Type) ship under Nous Research's commercial license; see [`extension/assets/fonts/README.md`](extension/assets/fonts/README.md).
 
 ## Author
 
-Built by **Jon Komet** (`@abundantbeing`).
+Built by **Jon Komet** (`@abundantbeing`). If this extension saves you time, [support the work on Ko-fi](https://ko-fi.com/T8Z726J5YZ).
 
 ## License
 

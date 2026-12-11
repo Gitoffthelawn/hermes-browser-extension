@@ -266,7 +266,7 @@ test('explicit Gmail capture falls back to the sender email and tolerates a coll
 
 test('explicit Gmail capture stays inside the shared context budget at message boundaries', () => {
   const url = 'https://mail.google.com/mail/u/0/#inbox/FMfcgzBudget';
-  const bodyFor = (index) => `CAP-${index} ${'x'.repeat(1_800)} CAP-${index}-END`;
+  const bodyFor = (index) => `CAP-${index} ${'x'.repeat(3_600)} CAP-${index}-END`;
   const nodes = Array.from({ length: 12 }, (_, offset) => (
     `<div class="adn ads" data-message-id="cap-${offset + 1}">
       <span class="gD" email="sender${offset + 1}@example.com">Sender ${offset + 1}</span>
@@ -278,18 +278,19 @@ test('explicit Gmail capture stays inside the shared context budget at message b
 
   const explicit = inspectSite(document, { url, explicitCapture: true });
   const text = explicit.context.text;
-  assert.ok(text.length <= 12_000, `capture exceeded the adapter budget: ${text.length}`);
+  assert.ok(text.length <= 30_000, `capture exceeded the adapter budget: ${text.length}`);
   const captured = explicit.context.itemCount;
   assert.ok(captured >= 4 && captured < 12, `expected a bounded partial capture, got ${captured}`);
-  for (let index = 1; index <= captured; index += 1) {
+  for (let index = 13 - captured; index <= 12; index += 1) {
     assert.match(text, new RegExp(`CAP-${index}-END`), `message ${index} should be captured whole`);
   }
-  assert.doesNotMatch(text, new RegExp(`CAP-${captured + 1}-END`), 'messages past the budget must not be half-included');
+  assert.equal(explicit.context.truncated, true);
+  assert.doesNotMatch(text, new RegExp(`CAP-${12 - captured}-END`), 'older messages past the budget must not be half-included');
 });
 
 test('explicit Gmail capture truncates an oversized body and keeps later messages', () => {
   const url = 'https://mail.google.com/mail/u/0/#inbox/FMfcgzLong';
-  const longBody = `HEAD-MARKER ${'y'.repeat(9_000)} TAIL-MARKER`;
+  const longBody = `HEAD-MARKER ${'y'.repeat(40_000)} TAIL-MARKER`;
   const document = doc(`<div role="main"><h2 class="hP">Long message thread</h2>
     <div class="adn ads" data-message-id="long-1">
       <span class="gD" email="ann@example.com">Ann</span><span class="g3" title="Fri, Sep 11, 2026, 9:00 AM">9:00 AM</span>
@@ -317,7 +318,9 @@ test('explicit Gmail capture honors the 60-message ceiling', () => {
   const explicit = inspectSite(document, { url, explicitCapture: true });
   assert.equal(explicit.context.itemCount, 60);
   assert.match(explicit.context.text, /S60: TINY-60/);
-  assert.doesNotMatch(explicit.context.text, /S61: TINY-61/);
+  assert.match(explicit.context.text, /S65: TINY-65/);
+  assert.doesNotMatch(explicit.context.text, /S5: TINY-5/);
+  assert.equal(explicit.context.truncated, true);
 });
 
 test('explicit Gmail capture action is available only for a suppressed thread', () => {
@@ -371,8 +374,7 @@ test('inline site adapters cover the requested sites with distinct surfaces and 
     assert.ok(profile.surface && profile.surface !== 'generic', `${adapterId} surface was generic`);
     assert.ok(profile.confidence >= 0.7, `${adapterId} confidence was ${profile.confidence}`);
     assert.match(profile.actions.map((action) => action.label).join(' '), actionPattern, `${adapterId} actions were not site-aware`);
-    assert.equal(profile.placement.preferred[0], 'outside-end', `${adapterId} launcher placement regressed`);
-    if (adapterId !== 'chatgpt') assert.equal(profile.placement.preferred.at(-1), 'inside-end', `${adapterId} lost its inside-end fallback`);
+    assert.deepEqual(profile.placement.preferred, ['corner-outside', 'corner-inside', 'below-end'], `${adapterId} launcher placement regressed`);
     if (adapterId !== 'chatgpt') assert.equal(profile.placement.anchorElement, target, `${adapterId} should anchor to the editable itself`);
   }
 });
@@ -424,7 +426,7 @@ test('ChatGPT inline profile anchors to the outer composer and treats native con
   const document = doc('<form id="composer"><div id="prompt-textarea" contenteditable="true" role="textbox" aria-label="Chat with ChatGPT"></div><button aria-label="Add files and more"></button><button aria-label="Start dictation"></button><button aria-label="Start Voice"></button></form>', 'https://chatgpt.com/');
   const profile = inspectInlineSite(document, document.querySelector('#prompt-textarea'), { url: document.URL });
   assert.equal(profile.placement.anchorElement.id, 'composer');
-  assert.equal(profile.placement.preferred[0], 'outside-end');
+  assert.equal(profile.placement.preferred[0], 'corner-outside');
   assert.equal(profile.placement.obstacleElements.length, 3);
   assert.equal(profile.applyMode, 'copy-only');
 
@@ -462,8 +464,7 @@ test('inline adapters cover common work, developer, publishing, social, and mess
     assert.ok(profile.surface && profile.surface !== 'generic', `${adapterId} surface was generic`);
     assert.match(`${profile.label} ${profile.actions.map((item) => item.label).join(' ')}`, actionPattern);
     assert.equal(profile.contextMode, contextMode, `${adapterId} context default was wrong`);
-    assert.equal(profile.placement.preferred[0], 'outside-end', `${adapterId} launcher should not sit inside the editable boundary`);
-    assert.equal(profile.placement.preferred.at(-1), 'inside-end', `${adapterId} launcher needs an inside-end fallback`);
+    assert.deepEqual(profile.placement.preferred, ['corner-outside', 'corner-inside', 'below-end'], `${adapterId} launcher should use the corner rule when it has no slot`);
     assert.equal(profile.placement.anchorElement, target, `${adapterId} should anchor to the editable itself`);
   }
 });
@@ -541,4 +542,20 @@ test('high-risk web messengers remain explicit conservative fallback profiles', 
     assert.equal(profile.contextMode, 'draft');
     assert.equal(profile.applyMode, 'copy-only');
   }
+});
+
+test('each site action says whether it writes from the page or edits the text in the field', () => {
+  const actionsOn = (url, html = '<textarea aria-label="Add a comment"></textarea>') => {
+    const document = doc(html, url);
+    return Object.fromEntries(inspectInlineSite(document, document.querySelector('textarea'), { url }).actions.map((item) => [item.id, item.startsFromPage]));
+  };
+  const youtube = actionsOn('https://www.youtube.com/watch?v=abc123');
+  assert.equal(youtube['youtube-timestamp'], true, 'Add useful timestamp writes from the video');
+  assert.ok(Object.values(youtube).every(Boolean), 'every YouTube action writes from the page');
+  const reddit = actionsOn('https://www.reddit.com/r/test/comments/1/x/');
+  assert.equal(reddit['draft-reply'], true);
+  assert.equal(reddit['reddit-tldr'], false, 'a TL;DR of the draft needs the draft');
+  const github = actionsOn('https://github.com/a/b/pull/1');
+  assert.equal(github['github-diagnostics'], true, 'asking for diagnostics writes from the page');
+  assert.equal(github['github-structure'], false, 'structuring needs the draft');
 });

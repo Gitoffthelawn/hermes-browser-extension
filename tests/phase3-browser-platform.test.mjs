@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 import * as browserRuntime from '../extension/lib/browser-runtime.mjs';
+import { CHECK_JS } from '../scripts/check-js.mjs';
 
 async function importRequiredModule(path, label) {
   try {
@@ -205,7 +206,7 @@ test('controller adapter contract is defined but control remains disabled in Pha
   assert.doesNotMatch(source, /\.debugger\.(?:attach|sendCommand)\s*\(/, 'Phase 3 must not add CDP action code');
 });
 
-test('classic content scripts use a preloaded shared browser API facade', () => {
+test('classic content scripts use a preloaded shared browser API facade', async () => {
   const facadeUrl = new URL('../extension/lib/browser-api-global.js', import.meta.url);
   let facadeSource = '';
   try {
@@ -226,10 +227,15 @@ test('classic content scripts use a preloaded shared browser API facade', () => 
   vm.runInNewContext(facadeSource, chromeContext);
   assert.equal(chromeContext.hermesBrowserApi, chromeApi);
 
-  const packagedManifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url), 'utf8'));
-  const repositoryManifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.equal(packagedManifest.content_scripts[0].js[0], 'lib/browser-api-global.js');
-  assert.equal(repositoryManifest.content_scripts[0].js[0], 'extension/lib/browser-api-global.js');
+  const { buildRegisteredPageScriptDefinition } = await import('../extension/lib/page-script-host-policy.mjs');
+  const packagedBundle = buildRegisteredPageScriptDefinition({}, { packaged: true });
+  const repositoryBundle = buildRegisteredPageScriptDefinition({}, { packaged: false });
+  assert.equal(packagedBundle.js[0], 'lib/page-context-bundle-gate.js');
+  assert.equal(packagedBundle.js[1], 'lib/page-context-capture-guard.js');
+  assert.equal(packagedBundle.js[2], 'lib/browser-api-global.js');
+  assert.equal(repositoryBundle.js[0], 'extension/lib/page-context-bundle-gate.js');
+  assert.equal(repositoryBundle.js[1], 'extension/lib/page-context-capture-guard.js');
+  assert.equal(repositoryBundle.js[2], 'extension/lib/browser-api-global.js');
 
   for (const file of ['content.js', 'content-inline-helper.js', 'lib/i18n-content.js']) {
     const source = readFileSync(new URL(`../extension/${file}`, import.meta.url), 'utf8');
@@ -248,7 +254,7 @@ test('manifest packaging assumptions are explicit for Chromium, Firefox, and Saf
   assert.equal(chromium.panelMode, 'side-panel');
   assert.equal(firefox.backgroundMode, 'background-scripts-module');
   assert.equal(firefox.panelMode, 'sidebar-action');
-  assert.deepEqual(firefox.removedPermissions, ['debugger', 'offscreen', 'sidePanel']);
+  assert.deepEqual(firefox.removedPermissions, ['debugger', 'offscreen', 'sidePanel', 'tabGroups']);
   assert.equal(safari.packaging, 'xcode-safari-web-extension-converter');
   assert.equal(safari.requiresMacOS, true);
   assert.equal(safari.directBuildSupported, false);
@@ -256,14 +262,13 @@ test('manifest packaging assumptions are explicit for Chromium, Firefox, and Saf
 
   const firefoxBuild = readFileSync(new URL('../scripts/build-firefox.mjs', import.meta.url), 'utf8');
   assert.match(firefoxBuild, /manifest-profiles\.mjs/);
-  const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   for (const requiredFile of [
     'extension/lib/browser-api.mjs',
     'extension/lib/browser-api-global.js',
     'extension/lib/browser-controller-adapter.mjs',
     'scripts/manifest-profiles.mjs',
   ]) {
-    assert.match(packageJson.scripts['check:js'], new RegExp(requiredFile.replaceAll('.', '\\.')));
+    assert.match(CHECK_JS, new RegExp(requiredFile.replaceAll('.', '\\.')));
   }
 });
 

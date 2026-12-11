@@ -2,7 +2,7 @@ export const CONNECTION_SCHEMA_VERSION = 1;
 
 export const CONNECTION_MODES = Object.freeze([
   { value: 'local', label: 'Local gateway' },
-  { value: 'cloud', label: 'Hermes Cloud Preview' },
+  { value: 'cloud', label: 'Hermes Cloud' },
   { value: 'remote', label: 'Remote gateway' },
 ]);
 
@@ -135,6 +135,9 @@ export function connectionSettingsAfterTokenClear(input = {}) {
   const cleared = migrateConnectionSettings({
     ...input,
     apiKey: '',
+    // Older builds stored the credential as `agentToken`, and the background
+    // client still falls back to it, so clearing the token must drop it too.
+    agentToken: '',
     tokenSource: '',
     lastConnectionTestedAt: 0,
   });

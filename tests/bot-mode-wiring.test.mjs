@@ -5,19 +5,16 @@ import { readFile } from 'node:fs/promises';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFile(new URL(path, root), 'utf8');
 
-const [sidepanelHtml, sidepanelCss, sidepanelSource, appHtml, appCss, appSource, commonSource] = await Promise.all([
+const [sidepanelHtml, sidepanelCss, sidepanelSource, commonSource] = await Promise.all([
   read('extension/sidepanel.html'),
   read('extension/sidepanel.css'),
   read('extension/sidepanel.js'),
-  read('extension/app.html'),
-  read('extension/app.css'),
-  read('extension/app.js'),
   read('extension/lib/common.mjs'),
 ]);
 
 test('Bot Mode is off by default and has no visible Agent Deck product wording', () => {
   assert.match(commonSource, /botModeEnabled:\s*false/);
-  for (const source of [sidepanelHtml, sidepanelSource, appHtml, appSource]) {
+  for (const source of [sidepanelHtml, sidepanelSource]) {
     assert.doesNotMatch(source, /Agent Deck/i);
   }
 });
@@ -30,6 +27,28 @@ test('Profiles always load; cron and PetDex stay Bot-Mode-gated', () => {
   assert.match(sidepanelSource, /async function loadCronJobs\(\{ quiet = false \} = \{\}\) \{\s*if \(settings\.botModeEnabled !== true\) return/);
   assert.match(sidepanelSource, /async function ensurePetGallery\(\) \{\s*if \(settings\.botModeEnabled !== true\) return/);
 
+});
+
+test('Remote API-only connections do not probe or retry for a Dashboard roster', () => {
+  const retryStart = sidepanelSource.indexOf('function scheduleRosterRetry(');
+  const loaderStart = sidepanelSource.indexOf('async function loadProfiles(', retryStart);
+  const loaderEnd = sidepanelSource.indexOf('function profileSwitchDisplayName', loaderStart);
+  const retrySource = sidepanelSource.slice(retryStart, loaderStart);
+  const loaderSource = sidepanelSource.slice(loaderStart, loaderEnd);
+  const remoteApiGuard = 'if (isRemoteMode() && !isRemoteWsMode())';
+
+  assert.ok(retrySource.indexOf(remoteApiGuard) >= 0);
+  assert.ok(retrySource.indexOf(remoteApiGuard) < retrySource.indexOf('setTimeout('));
+  // The loader's guard also stands aside for a held Hermes account sign-in on the remote gateway's own origin
+  // (viaAccountRemote); with none held it is the guard it always was, and it still runs before any dashboard code.
+  const loaderGuard = 'if (isRemoteMode() && !isRemoteWsMode() && !viaAccountRemote)';
+  assert.ok(loaderSource.indexOf(loaderGuard) >= 0);
+  assert.ok(loaderSource.indexOf('connectProfileViaAccount(') < loaderSource.indexOf(loaderGuard));
+  assert.ok(loaderSource.indexOf(loaderGuard) < loaderSource.indexOf('ensureProfileWsConnection('));
+  assert.match(loaderSource, /return \{ status: 'degraded', detail: botModeRosterNote \};/);
+  assert.match(loaderSource, /return \{ status: 'ready', detail: count === 1/);
+  assert.match(sidepanelSource, /loadProfiles: async \(\) => loadProfiles\(\{ quiet: true \}\)/);
+  assert.ok(sidepanelSource.includes('els.profileStatus.textContent = botModeRosterNote;'));
 });
 
 test('profile avatars hydrate from overrides and pet cache even when Bot Mode is off', () => {
@@ -51,24 +70,10 @@ test('side panel exposes an opt-in Bot Mode settings control and roster overlay'
   assert.doesNotMatch(sidepanelSource, /apiFetch\(['"]\/v1\/profiles\/active/);
 });
 
-test('Hermes Web exposes an Agents rail backed by the shared Bot Mode domain', () => {
-  for (const id of ['agentsRailButton', 'botModeRail', 'webBotModeSearch', 'webBotModeRoster', 'settingsBotModeEnabled']) {
-    assert.match(appHtml, new RegExp(`id=["']${id}["']`));
-  }
-  assert.match(appCss, /\.bot-mode-rail/);
-  // The web rail keeps using the shared Bot Mode domain: rows are split into
-  // agent profiles and group chats by splitBotRosterRows.
-  assert.match(appSource, /splitBotRosterRows/);
-  assert.match(appSource, /WS_METHODS\.profilesList/);
-});
-
-test('both Browser surfaces pass explicit profiles on list, history, create, and resume', () => {
-  assert.match(sidepanelSource, /WS_METHODS\.sessionList,\s*\{[^}]*profile:/s);
+test('the side panel passes explicit profiles on list, history, create, and resume', () => {
+  assert.match(sidepanelSource, /WS_METHODS\.sessionList,\s*(?:sessionListParamsFor\([^,]+,\s*)?\{[^}]*profile:/s);
   assert.match(sidepanelSource, /WS_METHODS\.sessionHistory,\s*\{[^}]*profile:/s);
   assert.match(sidepanelSource, /establishGatewaySession\(\{[^}]*profile:/s);
-  assert.match(appSource, /WS_METHODS\.sessionList,\s*\{[^}]*profile:/s);
-  assert.match(appSource, /WS_METHODS\.sessionHistory,\s*\{[^}]*profile:/s);
-  assert.match(appSource, /establishGatewaySession\(\{[^}]*profile:/s);
 });
 
 test('Bot Mode deck footer carries Edit Profile and New Agent beside the primary open action', () => {
@@ -123,13 +128,34 @@ test('Bot Mode profile sheet owns the editor surface with avatar/general tabs an
 
 test('Bot Mode exposes a session-menu Threads control and clears stale bot session identity before default pinning', () => {
   assert.match(sidepanelHtml, /id="botModeThreadsButton"[^>]*hidden/);
-  assert.match(sidepanelHtml, /id="botModeThreadsButton"[^>]*data-i18n="bot_mode\.threads"/);
+  assert.match(sidepanelHtml, /id="botModeThreadsButton"[^>]*data-i18n-aria-label="bot_mode\.threads_title"/);
   assert.match(sidepanelSource, /groupThreadMenuEntries\(activeGroupProjection\)/);
   assert.match(sidepanelSource, /bot_mode\.group_threads/);
   assert.match(sidepanelSource, /data-group-thread-id/);
   assert.match(sidepanelSource, /sessionId:\s*''/);
   assert.match(sidepanelSource, /!pinnedModel\.provider \|\| model\.provider === pinnedModel\.provider/);
   assert.match(sidepanelCss, /\.bot-mode-threads-button/);
+});
+
+test('leaving Bot Mode during a group reply detaches the turn instead of waiting or aborting it', () => {
+  const leave = sidepanelSource.slice(
+    sidepanelSource.indexOf('async function leaveBotModeForRegularSession('),
+    sidepanelSource.indexOf('function renderActiveProfileIndicator('),
+  );
+  assert.match(leave, /botModeLeaveDecision\(/);
+  assert.match(leave, /detachActiveGroupTurnForBackground\(/);
+  assert.ok(leave.indexOf('detachActiveGroupTurnForBackground') < leave.indexOf('abortAttachedGroupTurn'));
+  assert.doesNotMatch(leave, /activeGroupAbortController\?\.abort/);
+  const send = sidepanelSource.slice(
+    sidepanelSource.indexOf('async function sendActiveGroupMessage('),
+    sidepanelSource.indexOf('async function retryFailedGroupMember('),
+  );
+  assert.match(send, /claimGroupComposer\(/);
+  assert.match(send, /backgroundGroupTurn\?\.abortController === abortController/);
+  assert.doesNotMatch(send, /sending = false;/);
+  assert.match(sidepanelSource, /function reattachBackgroundGroupTurn\(/);
+  assert.match(sidepanelSource, /abortAttachedGroupTurn\(\)/);
+  assert.match(sidepanelSource, /abortBackgroundGroupTurn\(\)/);
 });
 
 test('regular profile changes show a context choice and panel boot does not resurrect Bot Chats', () => {
@@ -215,12 +241,15 @@ test('the petdex picker moved out of Settings into the profile sheet', () => {
   assert.match(sidepanelSource, /from '\.\/lib\/pet-avatar\.mjs'/);
 });
 
-test('active-now chips render above the roster rows', () => {
-  assert.match(sidepanelHtml, /id="botModeActiveStrip"/);
-  assert.match(sidepanelHtml, /id="botModeActiveStrip"[^>]*hidden/s);
-  assert.match(sidepanelSource, /renderBotModeActiveStrip/);
+test('the roster carries no active-now chip strip', () => {
+  // Jon removed the mockup chip strip: the roster row already carries the
+  // presence dot, so a second activity surface above the rows is noise.
+  assert.doesNotMatch(sidepanelHtml, /botModeActiveStrip/);
+  assert.doesNotMatch(sidepanelSource, /renderBotModeActiveStrip/);
+  assert.doesNotMatch(sidepanelCss, /\.bot-mode-chip/);
+  assert.doesNotMatch(sidepanelCss, /bot-mode-active-strip/);
+  // The row-level presence dot stays.
   assert.match(sidepanelSource, /activity\.activeNow/);
-  assert.match(sidepanelCss, /\.bot-mode-chip/);
 });
 
 test('Bot Mode settings expose an Active Cron Jobs viewer card', () => {
@@ -286,7 +315,7 @@ test('canonical Bot and group chats bind history, sends, and model switching to 
   assert.ok(askHermesBody, 'askHermes body is present');
   assert.match(askHermesBody, /const dashboardTransport = usesDashboardWsChatTransport\(\);/);
   assert.match(askHermesBody, /activeRunControl = beginRunControl\(\{ transport: dashboardTransport \? 'dashboard-ws' : 'rest' \}\)/);
-  assert.match(askHermesBody, /if \(dashboardTransport\) \{[\s\S]*?const dashboardConnection = await ensureActiveDashboardWsConnection\(\);[\s\S]*?await ensureRemoteWsSession\(dashboardConnection\);[\s\S]*?\} else \{\s*await ensureHermesSession\(\);/);
+  assert.match(askHermesBody, /if \(dashboardTransport\) \{[\s\S]*?const dashboardConnection = await ensureActiveDashboardWsConnection\(\);[\s\S]*?await ensureRemoteWsSession\(dashboardConnection\);[\s\S]*?\} else \{\s*ensuredSessionRoutes = \{ sessionId: String\(settings\.sessionId \|\| ''\)\.trim\(\), value: await ensureHermesSession\(\) \};/);
   assert.match(sidepanelSource, /async function sendSteerText[\s\S]*?if \(usesDashboardWsChatTransport\(\)\) \{/);
   assert.match(sidepanelSource, /async function reconcileActiveRunTerminal[\s\S]*?const dashboardTransport = usesDashboardWsChatTransport\(\)/);
   assert.match(sidepanelSource, /async function stopCurrentTurn[\s\S]*?const dashboardTransport = usesDashboardWsChatTransport\(\)[\s\S]*?if \(dashboardTransport\) \{/);
@@ -302,7 +331,8 @@ test('the model catalog survives agent switches via the profile-union cache', ()
 
 test('streaming renders with prefix-stable patches, sticky autoscroll, and agent headers', () => {
   assert.match(sidepanelSource, /function patchRenderedMessageContent/);
-  assert.match(sidepanelSource, /patchRenderedMessageContent\(element, renderMarkdownSafe\(content \|\| ''\)\)/);
+  // Replies render in the chosen response style (Rich text is renderMarkdownSafe).
+  assert.match(sidepanelSource, /patchRenderedMessageContent\(element, renderResponseSafe\(content \|\| '', \{ style, labels: adaptiveUiLabels\(\), streaming \}\)\)/);
   assert.match(sidepanelSource, /function isMessageStreamNearBottom/);
   assert.match(sidepanelSource, /function scrollMessageStreamToBottom/);
   assert.match(sidepanelSource, /assistantMessageRoleLabel/);
@@ -311,9 +341,9 @@ test('streaming renders with prefix-stable patches, sticky autoscroll, and agent
   assert.doesNotMatch(sidepanelCss, /\.bot-mode-engaged \.message\.(?:assistant|user)/);
 });
 
-test('group chats are separated from agent profiles on both Browser surfaces', () => {
+test('group chats are separated from agent profiles in the side panel', () => {
   // Rosters split into agents + group chats; synced launch-room never counts as a profile.
-  for (const source of [sidepanelSource, appSource]) {
+  for (const source of [sidepanelSource]) {
     assert.match(source, /splitBotRosterRows/);
     assert.match(source, /botModeGroupChats|webBotModeGroupChats/);
     assert.match(source, /CANONICAL_FALLBACK_PROFILES/);
@@ -321,7 +351,7 @@ test('group chats are separated from agent profiles on both Browser surfaces', (
   }
   // The synced group list stays separate from the agent roster. The selected
   // room uses the profile-scoped runtime bridge rather than a read-only guard.
-  for (const source of [sidepanelSource, appSource]) {
+  for (const source of [sidepanelSource]) {
     assert.doesNotMatch(source, /BOT_GROUP_CHATS_STORAGE_KEY/);
     assert.doesNotMatch(source, /createGroupChatDraft/);
     assert.doesNotMatch(source, /sourceId === 'device'/);
@@ -339,48 +369,19 @@ test('group chats are separated from agent profiles on both Browser surfaces', (
   assert.match(sidepanelSource, /Group chat opened/);
   assert.doesNotMatch(sidepanelSource, /Group chat is read only/);
   assert.doesNotMatch(sidepanelSource, /function openBotGroupChat[\s\S]{0,900}openHermesSession/);
-  // Web rail parity: toggle + synced group list + the same live runtime bridge.
-  for (const id of ['webBotModeViewAgents', 'webBotModeViewGroups', 'webBotModeGroupList']) {
-    assert.match(appHtml, new RegExp(`id=["']${id}["']`));
-  }
-  assert.doesNotMatch(appHtml, /webBotModeNewGroupButton|webBotModeGroupForm/);
-  assert.match(appSource, /function setWebBotModeView/);
-  assert.match(appSource, /function renderWebBotModeGroupChats/);
-  assert.match(appSource, /function sendActiveWebGroupMessage/);
-  assert.match(appSource, /createBotGroupRuntime/);
-  assert.match(appSource, /persistGroupProjectionAppend/);
-  assert.match(appSource, /Group chat opened/);
-  assert.doesNotMatch(appSource, /read-only synced projection/);
-});
-
-test('Hermes Web profile opening distinguishes successful history hydration from failure', () => {
-  assert.match(appSource, /async function openSession\(sessionId, \{ keepLoading = false \} = \{\}/);
-  assert.match(appSource, /if \(!keepLoading\) hideRuntimeLoadingState\(\);\s*return true;/);
-  assert.match(appSource, /const opened = await openSession\(row\.canonical\.durableId\)/);
-  assert.match(appSource, /if \(opened === true\) return opened;/);
-  assert.doesNotMatch(appSource, /if \(row\.canonical\.status === 'ready'\) return openSession\(row\.canonical\.durableId\);/);
-});
-
-test('Hermes Web uses the shared iMessage bubble contract and projection author labels', () => {
-  assert.match(appCss, /\.web-message\.user[\s\S]*?border-radius:\s*18px 18px 4px 18px/);
-  assert.match(appCss, /\.web-message\.assistant[\s\S]*?border-radius:\s*18px 18px 18px 4px/);
-  assert.match(appCss, /\.web-message\.user[\s\S]*?background:\s*var\(--hermes-blue/);
-  assert.match(appCss, /\.web-message\.user \.web-message-role\s*\{\s*display:\s*none/);
-  assert.match(appSource, /message\.roleLabel/);
-  assert.match(appSource, /message\.roleLabel \|\| 'Hermes'/);
 });
 
 test('the shared message renderer is the universal iMessage-style bubble layer', () => {
   // User bubbles: right-aligned accent bubble with tail corner (bottom-right).
   assert.match(sidepanelCss, /\.message\.user \{[^}]*align-self: flex-end/);
   assert.match(sidepanelCss, /\.message\.user \{[^}]*border-radius: 18px 18px 4px 18px/);
-  assert.match(sidepanelCss, /\.message\.user \{[^}]*background: var\(--hermes-blue/);
+  assert.match(sidepanelCss, /\.message\.user \{[^}]*background: color-mix\(in srgb, var\(--hermes-user-bg[^}]*var\(--hermes-bubble-user-alpha\)/);
   // Assistant bubbles: left-aligned with tail corner (bottom-left).
   assert.match(sidepanelCss, /\.message\.assistant \{[^}]*align-self: flex-start/);
   assert.match(sidepanelCss, /\.message\.assistant \{[^}]*border-radius: 18px 18px 18px 4px/);
   // User role labels are hidden; assistant headers keep real agent identity.
   assert.match(sidepanelCss, /\.message\.user \.message-role \{ display: none/);
-  assert.match(sidepanelCss, /\.message\.assistant \.message-role \{ font: 700 9px\/1 var\(--hermes-font-mono\)/);
+assert.match(sidepanelCss, /\.message\.assistant \.message-role \{ font: 700 calc\(9px \* var\(--hermes-text-zoom, 1\)\)\/1 var\(--hermes-font-mono\)/);
   assert.match(sidepanelSource, /function assistantMessageRoleLabel/);
   // Markdown/streaming pipeline stays intact underneath the bubble layer.
   assert.match(sidepanelSource, /patchRenderedMessageContent/);
@@ -418,7 +419,9 @@ test('Bot Mode renders agent welcome intro with Collapse font and avatar', () =>
 
 test('opening a bot resumes the confirmed canonical Bot Chat and never forks on lookup failure', () => {
   const openBody = sidepanelSource.match(/async function openBotProfile\([\s\S]*?(?=\nasync function )/)?.[0] || '';
-  assert.match(openBody, /resolveCanonicalBotSession\(row,/);
+  assert.match(openBody, /resolveBotChatAcrossRoutes\(row, \{/);
+  assert.match(openBody, /restList: \(params\) => listBotChatRowsViaGateway\(params\.profile\)/);
+  assert.match(openBody, /opened !== true && transport === 'dashboard-ws'[\s\S]*?openBotChat\('rest'\)/, 'a Bot Chat the socket cannot resume opens on the gateway routes');
   assert.match(openBody, /session\.list/);
   assert.match(openBody, /limit: 200/);
   assert.match(openBody, /id: canonical\.durableId/);
@@ -429,4 +432,61 @@ test('opening a bot resumes the confirmed canonical Bot Chat and never forks on 
   assert.doesNotMatch(openBody, /creating local fallback/);
 });
 
+test('the petdex never hangs a tile or requires a profile name before staging', () => {
+  const iconBody = sidepanelSource.match(/async function petIconFor\([\s\S]*?\r?\n\}/)?.[0] || '';
+  assert.match(iconBody, /PET_THUMB_TIMEOUT_MS/);
+  assert.match(iconBody, /setTimeout/);
+  assert.match(iconBody, /petIconJobs\.delete\(key\)/);
+  const applyBody = sidepanelSource.match(/async function applyPetSelection\([\s\S]*?\r?\n\}/)?.[0] || '';
+  assert.doesNotMatch(applyBody, /if \(!profile/);
+  assert.match(applyBody, /petSelection\.slug/);
+  assert.match(applyBody, /syncPetPickerState\(\)/);
+});
 
+test('leaving a Bot Mode group chat clears the composer cluster sizing', () => {
+  const indicatorBody = sidepanelSource.match(/function renderActiveProfileIndicator\([\s\S]*?\r?\n\}/)?.[0] || '';
+  assert.match(indicatorBody, /classList\.remove\('group-roster'\)/);
+  assert.match(indicatorBody, /style\.maxWidth = ''/);
+  assert.match(indicatorBody, /style\.flexBasis = ''/);
+});
+
+test('the signature display face lifts section headlines back to optical size', async () => {
+  const appearanceSource = await read('extension/lib/appearance-preferences.mjs');
+  assert.match(appearanceSource, /--hermes-display-scale/);
+  assert.match(appearanceSource, /1\.3/);
+  assert.match(sidepanelCss, /var\(--hermes-display-scale, 1\)/);
+});
+
+test('pet thumbs paint the first screenful eagerly and top up on open', () => {
+  assert.match(sidepanelSource, /eager: index < 12/);
+  assert.match(sidepanelSource, /function primePetThumbs/);
+  assert.match(sidepanelSource, /primePetThumbs\(\)/);
+  assert.match(sidepanelSource, /root: null, rootMargin/);
+});
+
+test('the profile switch menu pins its mode header above the scrolling list', () => {
+  assert.match(sidepanelSource, /profile-switch-options/);
+  assert.match(sidepanelCss, /\.profile-switch-modes \{[\s\S]*?flex: 0 0 auto/);
+  assert.match(sidepanelCss, /\.profile-switch-options \{[\s\S]*?overflow-y: auto/);
+  assert.match(sidepanelCss, /\.profile-switch-menu \{[\s\S]*?overflow: hidden/);
+});
+
+test('a Bot Chat created over REST sends only its title and source', () => {
+  // A session authority mints the bot's own Bot Chat only for the body `hermes peer dm` sends. An id
+  // or any other field leaves a plain API row that the first delivery moves aside, empty.
+  const start = sidepanelSource.indexOf('async function createHermesBrowserSession(');
+  const restCreate = sidepanelSource.slice(sidepanelSource.indexOf("apiFetch('/api/sessions', {", start), start + 12000);
+  assert.match(sidepanelSource.slice(start, start + 12000), /const botChat = source === 'hermes_bot_mode';\s*const sessionId = botChat \? '' : makeBrowserSessionId\(\);/);
+  assert.match(restCreate, /JSON\.stringify\(botChat \? \{ title, source: restSessionCreateSource\(settings\.sessionSource\) \} : \{\s*id: sessionId,/);
+  // Without an id of its own the panel binds the id Hermes returns, or stops.
+  assert.match(restCreate, /\(sessionId \? \{ id: sessionId,[^}]*\} : null\);\s*if \(!session\) throw new Error\('Hermes did not return the new Bot Chat\.'\);/);
+});
+
+test("a bot's own-key 401 names the profile and the .env line instead of a bare status", async () => {
+  const { readFileSync } = await import('node:fs');
+  const panel = readFileSync(new URL('../extension/sidepanel.js', import.meta.url), 'utf8');
+  const lookup = panel.slice(panel.indexOf('async function listBotChatRowsViaGateway('), panel.indexOf('\n}\n', panel.indexOf('async function listBotChatRowsViaGateway(')));
+  const hint = lookup.indexOf("response.status === 401 && name !== 'default'");
+  assert.ok(hint > 0 && hint < lookup.indexOf('Bot Chat lookup failed'), 'checked before the generic failure');
+  assert.match(lookup, /only with \$\{name\}'s own API_SERVER_KEY/);
+});

@@ -28,8 +28,15 @@ export function isTrustedDashboardOrigin(baseUrl, trustedOrigin) {
   return Boolean(configuredOrigin) && configuredOrigin === originOf(trustedOrigin);
 }
 
-export function dashboardTrustPrompt(origin) {
-  return `Trust ${origin} for Dashboard Attach?\n\nHermes Browser will use the signed-in session in your active dashboard tab to request a short-lived, single-use WebSocket ticket. Dashboard Attach remains Chat-only and will not send browser page context.`;
+// A connection that needs per-connection consent (remote, Cloud) keeps page context off until the
+// user approves "Share page context with this connection"; a loopback one keeps the chosen page scope
+// without a grant, so its prompt must not promise otherwise. `translate` is the panel's i18n `t`.
+export function dashboardTrustPromptKey({ consentRequired = true } = {}) {
+  return consentRequired ? 'dashboard.trust_prompt_remote' : 'dashboard.trust_prompt_local';
+}
+
+export function dashboardTrustPrompt(origin, { consentRequired = true, translate } = {}) {
+  return translate(dashboardTrustPromptKey({ consentRequired }), { origin });
 }
 
 export function wsTicketUrl(baseUrl) {
@@ -252,6 +259,8 @@ export function ticketFailureHelp(reason = '', origin = '') {
       return `Open ${origin || 'your Hermes dashboard'} in the active tab, wait for it to load, sign in, then try connecting again.`;
     case 'not_signed_in':
       return 'Your Hermes dashboard tab is not signed in. Sign in there, then try connecting again.';
+    case 'webapp_sign_in_required':
+      return 'Hermes Web needs its sign-in. Run hermes webapp once on this computer, then try again.';
     case 'bad_base_url':
       return 'The remote gateway URL is not a valid https URL.';
     case 'scripting_unavailable':
@@ -450,7 +459,33 @@ export async function renameSessionInPage({ baseUrl = '', sessionId = '', title 
     const profileName = String(profile || '').trim();
     if (profileName) payload.profile = profileName;
 
-    const response = await fetch(sessionUrlFor(baseUrl, sessionId, profileName), {
+    // Hermes fences every session write: the PATCH carries a request id and the revision read from
+    // mutation-snapshot, and an unfenced one is refused 409. A dashboard without that route (an
+    // older Hermes) takes the plain PATCH.
+    const sessionUrl = sessionUrlFor(baseUrl, sessionId, profileName);
+    const [sessionPath, sessionQuery = ''] = sessionUrl.split('?');
+    try {
+      const snapshotResponse = await fetch(`${sessionPath}/mutation-snapshot${sessionQuery ? `?${sessionQuery}` : ''}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json', 'X-Hermes-Session-Token': token },
+        credentials: 'include',
+      });
+      const snapshot = snapshotResponse.ok ? await snapshotResponse.json().catch(() => null) : null;
+      if (Number.isInteger(snapshot?.runtime_revision) && snapshot.runtime_revision >= 0) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        payload.request_id = typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+        payload.expected_revision = snapshot.runtime_revision;
+        if (Number.isInteger(snapshot.runtime_generation) && snapshot.runtime_generation >= 0) {
+          payload.expected_generation = snapshot.runtime_generation;
+        }
+      }
+    } catch {
+      // No snapshot: the plain PATCH below, as an older Hermes takes it.
+    }
+
+    const response = await fetch(sessionUrl, {
       method: 'PATCH',
       headers: {
         Accept: 'application/json',
@@ -476,6 +511,44 @@ export async function renameSessionInPage({ baseUrl = '', sessionId = '', title 
   } catch (error) {
     return { ok: false, reason: 'fetch_failed', detail: String(error?.message || error) };
   }
+}
+
+/**
+ * The fence fields a dashboard session PATCH carries, from GET .../mutation-snapshot's answer:
+ * `request_id`, `expected_revision`, and `expected_generation` when the row has one. {} when the
+ * answer holds no revision (an older Hermes without the route), which keeps the plain PATCH.
+ * renameSessionInPage applies the same rule inline, since it runs in the page.
+ */
+export function sessionMutationFence(snapshot, requestId = globalThis.crypto?.randomUUID?.() || '') {
+  if (!Number.isInteger(snapshot?.runtime_revision) || snapshot.runtime_revision < 0 || !requestId) return {};
+  return {
+    request_id: requestId,
+    expected_revision: snapshot.runtime_revision,
+    ...(Number.isInteger(snapshot.runtime_generation) && snapshot.runtime_generation >= 0
+      ? { expected_generation: snapshot.runtime_generation }
+      : {}),
+  };
+}
+
+export function renameFailureDetail(value) {
+  if (value === null || value === undefined || value === '') return '';
+  if (typeof value === 'string') return value;
+  if (typeof value.message === 'string' && value.message) return value.message;
+  try {
+    return JSON.stringify(value).slice(0, 300);
+  } catch {
+    return String(value);
+  }
+}
+
+export function summarizeRenameFailures(failures = []) {
+  return failures
+    .map((entry) => {
+      const reason = String(entry?.reason || 'unknown');
+      const detail = renameFailureDetail(entry?.detail);
+      return detail ? `${reason} (${detail})` : reason;
+    })
+    .join('; ');
 }
 
 // Rename a session by executing the first-party PATCH inside the trusted

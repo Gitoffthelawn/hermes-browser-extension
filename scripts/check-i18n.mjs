@@ -100,6 +100,26 @@ function validateReverseCoverage(relativePath) {
   }
 }
 
+const PAGE_CONTEXT_TRANSLATION_KEYS = [
+  'settings.page_context_private.title',
+  'settings.page_context_private.summary',
+  'settings.page_context_private.enable_label',
+  'settings.page_context_private.enable_detail',
+  'settings.page_context_excluded.title',
+  'settings.page_context_excluded.detail',
+  'settings.page_context_private.save_unchanged_title',
+  'settings.page_context_excluded.save_unchanged_title',
+  'status.page_context_skipped_private',
+  'status.page_context_skipped_excluded',
+  'status.page_context_skipped',
+  'status.page_context_capture_off',
+  'status.page_context_capture_blocked',
+  'status.element_pick_unavailable',
+  'status.page_comments_unavailable',
+  'ui.page_context_skipped',
+  'ui.page_context_off_chip',
+];
+
 const englishKeys = Object.keys(english).sort();
 for (const locale of SUPPORTED_LOCALES) {
   if (locale.id === 'en') continue;
@@ -115,6 +135,14 @@ for (const locale of SUPPORTED_LOCALES) {
   const stale = localeKeys.filter((key) => !Object.hasOwn(english, key));
   if (missing.length) errors.push(`${locale.id} missing keys: ${missing.join(', ')}`);
   if (stale.length) errors.push(`${locale.id} stale keys: ${stale.join(', ')}`);
+    for (const key of PAGE_CONTEXT_TRANSLATION_KEYS) {
+      if (!Object.hasOwn(catalog, key)) continue;
+      const source = typeof english[key] === 'string' ? english[key] : '';
+      const translated = typeof catalog[key] === 'string' ? catalog[key] : '';
+      if (translated === source) {
+        errors.push(`${locale.id} must translate ${key}; copy matches English`);
+      }
+    }
   for (const key of englishKeys) {
     if (!Object.hasOwn(catalog, key)) continue;
     if (!sameMessageType(english[key], catalog[key])) {
@@ -143,9 +171,10 @@ for (const locale of SUPPORTED_LOCALES) {
 
 for (const relativePath of [
   'extension/sidepanel.html',
-  'extension/app.html',
   'extension/request-permissions.html',
   'extension/voice-dictation.html',
+  'extension/hermes-web-opening.html',
+  'extension/background-approval.html',
 ]) {
   const source = fs.readFileSync(path.join(root, relativePath), 'utf8');
   for (const match of source.matchAll(markerPattern)) {
@@ -154,7 +183,7 @@ for (const relativePath of [
   validateReverseCoverage(relativePath);
 }
 
-for (const relativePath of ['extension/sidepanel.html', 'extension/app.html']) {
+for (const relativePath of ['extension/sidepanel.html']) {
   const source = fs.readFileSync(path.join(root, relativePath), 'utf8');
   const select = source.match(/<select[^>]+data-language-select[\s\S]*?<\/select>/)?.[0] || '';
   if (!select) errors.push(`${relativePath} is missing the language selector`);
@@ -169,4 +198,4 @@ if (errors.length) {
   process.exit(1);
 }
 
-console.log(`i18n OK: ${englishKeys.length} messages, ${SUPPORTED_LOCALES.length} locales, 4 extension surfaces`);
+console.log(`i18n OK: ${englishKeys.length} messages, ${SUPPORTED_LOCALES.length} locales, 5 extension surfaces`);

@@ -52,12 +52,17 @@ export function createBrowserControlRuntime({
     if (settings?.browserControlEnabled !== true) return disabledStatus('disabled');
     const adapter = adapterForEngine();
     if (!adapter?.contract?.enabled) return disabledStatus('adapter_unavailable');
+    // An adapter can know that an action in its contract cannot work right now (Firefox without the permission its screenshot
+    // needs): that action is not offered, and the gap says why.
+    const { actions, unavailable } = typeof adapter.currentCapabilities === 'function'
+      ? await adapter.currentCapabilities()
+      : { actions: adapter.contract.actions, unavailable: [] };
     return {
       ok: true,
       enabled: true,
       adapterId: adapter.contract.id,
-      capabilities: [CONTROLLER_NOOP_CAPABILITY, ...adapter.contract.actions],
-      gaps: adapter.contract.gaps || [],
+      capabilities: [CONTROLLER_NOOP_CAPABILITY, ...actions],
+      gaps: [...(adapter.contract.gaps || []), ...unavailable],
     };
   }
 
@@ -68,6 +73,7 @@ export function createBrowserControlRuntime({
 
   async function disable() {
     refs.clear();
+    await runtimeAdapter?.releaseAll?.();
     return disabledStatus('disabled');
   }
 
@@ -105,6 +111,16 @@ export function createBrowserControlRuntime({
     return active.execute(frame, { ...context, scope: context.scope });
   }
 
+  // Drops the persistent debugger session for a tab whose lease ended or paused.
+  async function releaseTab(tabId) {
+    return runtimeAdapter?.releaseTab?.(tabId) ?? false;
+  }
+
+  // Detaches debugger sessions a restarted service worker no longer tracks.
+  async function sweepOrphanSessions() {
+    return runtimeAdapter?.sweepOrphans?.() ?? 0;
+  }
+
   function setDebuggerDetachHandler(handler) {
     debuggerDetachHandler = typeof handler === 'function' ? handler : () => {};
   }
@@ -123,6 +139,8 @@ export function createBrowserControlRuntime({
     executor,
     execute,
     setDebuggerDetachHandler,
+    releaseTab,
+    sweepOrphanSessions,
     dispose,
     approvals,
     refs,

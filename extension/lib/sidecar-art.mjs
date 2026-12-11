@@ -3,13 +3,21 @@
 // panel opens. Pure list + picker so the choice is unit-testable and the
 // panel only ever does one pick per load.
 export const SIDECAR_ART = Object.freeze([
-  'assets/img/sidecar-art/automation.webp',
   'assets/img/sidecar-art/connect.webp',
   'assets/img/sidecar-art/delegate.webp',
   'assets/img/sidecar-art/memory.webp',
   'assets/img/sidecar-art/sandbox.webp',
   'assets/img/sidecar-art/footer.webp',
-  'assets/img/sidecar-art/slate.webp',
+  'assets/img/sidecar-art/cloud-always-on.webp',
+  'assets/img/sidecar-art/cloud-connect.webp',
+  'assets/img/sidecar-art/cloud-deploy.webp',
+  'assets/img/sidecar-art/cloud-scale.webp',
+  'assets/img/sidecar-art/cloud-schedule.webp',
+  'assets/img/sidecar-art/cloud-vaporwave.webp',
+  'assets/img/sidecar-art/cloud-footer.webp',
+  'assets/img/sidecar-art/dither-edits-23.webp',
+  'assets/img/sidecar-art/dither-edits-93.webp',
+  'assets/img/sidecar-art/one-account-everywhere.webp',
 ]);
 
 /** Pick the art for this panel load, never repeating the previous choice. */

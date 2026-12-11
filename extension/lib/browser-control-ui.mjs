@@ -1,11 +1,12 @@
 import { validateBrowserControlUrl } from './browser-control-safety.mjs';
+import { CONTROLLER_SESSION_PENDING, CONTROLLER_UNSUPPORTED_GATEWAY } from './controller-protocol.mjs';
 import { isGatewayAuthRejection, isGatewayControlKeyUnconfigured, isMissingGatewayCredential } from './connection-modes.mjs';
 
 const CONTROL_SCOPES = new Set(['this-tab', 'selected-tabs', 'task-set']);
-const VIEW_BEHAVIORS = new Set(['stay', 'follow']);
 
 const ACTION_LABELS = Object.freeze({
   browser_back: 'Going back',
+  browser_batch: 'Running steps',
   browser_click: 'Clicking',
   browser_navigate: 'Navigating',
   browser_press: 'Pressing a key',
@@ -47,11 +48,24 @@ export function controlLeaseRequest({
   return { ok: true, kind: 'selected-tabs', tabIds: selectedTabIds, windowId };
 }
 
-export function followTargetTabId({ viewBehavior = 'stay', status = {}, activeTabId = null } = {}) {
-  if ((VIEW_BEHAVIORS.has(viewBehavior) ? viewBehavior : 'stay') !== 'follow') return null;
-  const targetTabId = Number(status?.activeAction?.tabId);
-  const leased = new Set(tabIdsFrom(status?.leasedTabIds));
-  if (!Number.isInteger(targetTabId) || targetTabId <= 0 || !leased.has(targetTabId)) return null;
+// The attached tab the Show tab button brings forward. Hermes never picks this
+// for the user: the button only switches tabs on an explicit click. The target
+// is the tab an approval waits on, else the tab of the action running now, else
+// the tab of Hermes's most recent action, else the only attached tab. Each
+// candidate must be attached. Null when control is off or not connected, when
+// no tab qualifies, or when the target is already the panel window's active tab.
+export function showTabTargetId({ status = {}, activeTabId = null } = {}) {
+  if (status?.connected !== true || status?.controlEnabled !== true) return null;
+  const attached = new Set(tabIdsFrom(status?.leasedTabIds));
+  const attachedId = (value) => {
+    const tabId = Number(value);
+    return Number.isInteger(tabId) && attached.has(tabId) ? tabId : null;
+  };
+  const targetTabId = attachedId(status?.pendingApproval?.tabId)
+    ?? attachedId(status?.activeAction?.tabId)
+    ?? attachedId(status?.lastActionTabId)
+    ?? (attached.size === 1 ? [...attached][0] : null);
+  if (targetTabId === null) return null;
   return targetTabId === Number(activeTabId) ? null : targetTabId;
 }
 
@@ -85,6 +99,15 @@ export function currentTabLeaseReplacement({ status = {}, activeTab = null, allo
   };
 }
 
+// What the status line says after Hermes refused something for the person's safety, so a result the model alone
+// saw is not a silent failure. Plain sentences with no page details; each is a catalogue message and translates.
+export const CONTROL_NOTES = Object.freeze({
+  screenshot_frame: 'Hermes did not take the screenshot: a frame on this page is on a page it cannot read.',
+  action_frame: 'Hermes did not act there: the spot is inside a frame on a page it cannot read.',
+  screenshot_page: 'Hermes did not take the screenshot: the page moved to one it will not capture.',
+  screenshot_permission: 'Hermes did not take the screenshot: Firefox needs extra permission. Use Allow screenshots on Firefox.',
+});
+
 function baseView(overrides = {}) {
   return {
     state: 'off',
@@ -97,27 +120,101 @@ function baseView(overrides = {}) {
     canPause: false,
     canStop: false,
     canDetach: false,
+    // True only when the person must act (approve, attach, authorize, or fix a blocker).
+    attention: false,
     ...overrides,
   };
 }
 
-export function browserControlView({ settings = {}, status = {}, activeTab = null, currentTarget = null } = {}) {
-  if (settings?.browserControlEnabled !== true) return baseView();
+// The status light is on only while Hermes can act on the attached tab now: ready,
+// working, or waiting for an approval that would let it act. Every other state is off.
+// A pause blocks new actions, so the light is off while paused even if an approval waits.
+const LIGHT_ON_STATES = new Set(['ready', 'active', 'approval']);
+
+export function browserControlLightState(view = {}, { paused = false } = {}) {
+  if (paused === true) return 'off';
+  return LIGHT_ON_STATES.has(String(view?.state || '')) ? 'on' : 'off';
+}
+
+// One line for the status light's tooltip and accessible name: the title, then the detail.
+export function browserControlStatusLine({ title = '', detail = '' } = {}) {
+  const head = String(title || '').trim();
+  const body = String(detail || '').trim();
+  if (!head) return body;
+  if (!body) return head;
+  return /[.!?。！？…]$/.test(head) ? `${head} ${body}` : `${head}. ${body}`;
+}
+
+// This Hermes has no extension control. Reached from the advertised capability
+// (REST) or from the gateway's terminal answer to registration (sockets). There
+// is nothing to enable and nothing to reconnect to; the person can only turn a
+// stale "on" back off.
+function unsupportedView({ enabled = false } = {}) {
+  return baseView({
+    state: 'unsupported',
+    tone: 'neutral',
+    title: "Hermes Control isn't available on this Hermes",
+    detail: 'It needs a Hermes with browser extension control.',
+    canEnable: false,
+    canDetach: enabled,
+  });
+}
+
+// `support` is the capability read: 'unsupported' when the gateway answered its
+// capabilities without extension control, otherwise 'supported' or 'unknown'.
+export function browserControlView({ settings = {}, status = {}, activeTab = null, currentTarget = null, support = 'unknown' } = {}) {
+  const enabled = settings?.browserControlEnabled === true;
+  const pendingApproval = status?.pendingApproval;
+  if (pendingApproval) {
+    // A background-task request must be answerable even if attached Control is
+    // off or reconnecting. Pause/Resume/Stop stay available when Control is on
+    // or already paused, so a pending card cannot hide Resume.
+    const controlReady = enabled && status?.connected === true && status?.controlEnabled === true;
+    const background = String(pendingApproval.controllerId || '').startsWith('background-');
+    return baseView({
+      state: 'approval',
+      tone: 'warn',
+      title: 'Approval needed',
+      detail: String(pendingApproval.reason || 'This browser action requires approval.'),
+      canEnable: false,
+      canPause: controlReady || status?.paused === true,
+      canStop: controlReady,
+      canDetach: enabled,
+      attention: true,
+      autoOpen: background,
+      // The card auto-opens once per request; a person who closes it is not interrupted again.
+      autoOpenKey: background ? String(pendingApproval.approvalId || '') : '',
+    });
+  }
+  if (support === 'unsupported') return unsupportedView({ enabled });
+  if (!enabled) return baseView();
   if (status?.connected !== true) {
     const failure = status?.lastConnectFailure;
-    let detail = 'Hermes is restoring the controller connection. No tab actions can run yet.';
+    if (failure?.reason === CONTROLLER_UNSUPPORTED_GATEWAY) return unsupportedView({ enabled });
+    // Not a fault: the gateway knows a chat only once its first message is sent, and control connects then.
+    if (failure?.reason === CONTROLLER_SESSION_PENDING) {
+      return baseView({
+        state: 'waiting',
+        tone: 'neutral',
+        title: 'Waiting for this chat',
+        detail: "Hermes Control connects after this chat's first message is sent.",
+        canEnable: false,
+        canDetach: true,
+      });
+    }
+    let detail = 'Hermes Control is reconnecting. No tab actions can run yet.';
     let canAuthorize = false;
     if (failure?.reason === 'missing_session') {
       detail = 'No Hermes session is active yet. Start or select a session, then attach this tab.';
     } else if (failure?.reason === 'connect_failed' && isGatewayControlKeyUnconfigured(failure.detail)) {
-      detail = 'This Hermes gateway has no browser-control API key configured. Set API_SERVER_KEY on the gateway, then reconnect.';
+      detail = 'This Hermes gateway has no Hermes Control API key configured. Set API_SERVER_KEY on the gateway, then reconnect.';
     } else if (failure?.reason === 'connect_failed' && isMissingGatewayCredential(failure.detail)) {
       // Tab control needs its own credential. The panel is already connected for
       // chat (often over the local Desktop dashboard), so never send the reader
       // back through the first-run connect flow; the control strip owns the one
       // action that fixes this.
       canAuthorize = true;
-      detail = 'Browser control needs one authorization from Hermes before it can operate tabs.';
+      detail = 'Hermes Control needs one authorization from Hermes before it can operate tabs.';
     } else if (failure?.reason === 'connect_failed' && isGatewayAuthRejection(failure.detail)) {
       canAuthorize = true;
       detail = "Hermes rejected this browser's saved control token. Authorize again to restore control.";
@@ -132,6 +229,7 @@ export function browserControlView({ settings = {}, status = {}, activeTab = nul
       canEnable: false,
       canDetach: true,
       canAuthorize,
+      attention: canAuthorize || failure?.reason === 'missing_session',
     });
   }
   if (status?.controlEnabled !== true) {
@@ -139,22 +237,10 @@ export function browserControlView({ settings = {}, status = {}, activeTab = nul
       state: 'unavailable',
       tone: 'warn',
       title: 'Control unavailable',
-      detail: 'Browser debugging access is not available for this browser profile, so Hermes cannot operate tabs.',
+      detail: 'Chromium debugger access is not available for this browser profile, so Hermes cannot operate tabs.',
       canEnable: false,
       canDetach: true,
-    });
-  }
-  const pendingApproval = status?.pendingApproval;
-  if (pendingApproval) {
-    return baseView({
-      state: 'approval',
-      tone: 'warn',
-      title: 'Approval needed',
-      detail: String(pendingApproval.reason || 'This browser action requires approval.'),
-      canEnable: false,
-      canPause: true,
-      canStop: true,
-      canDetach: true,
+      attention: true,
     });
   }
   if (status?.paused === true) {
@@ -162,7 +248,7 @@ export function browserControlView({ settings = {}, status = {}, activeTab = nul
       state: 'paused',
       tone: 'warn',
       title: 'Control paused',
-      detail: `${tabIdsFrom(status.leasedTabIds).length} leased tab${tabIdsFrom(status.leasedTabIds).length === 1 ? '' : 's'} retained. New actions are blocked.`,
+      detail: `${tabIdsFrom(status.leasedTabIds).length} attached tab${tabIdsFrom(status.leasedTabIds).length === 1 ? '' : 's'} kept. New actions are blocked.`,
       canEnable: false,
       canPause: true,
       canStop: Number(status.pendingCommands) > 0,
@@ -178,7 +264,7 @@ export function browserControlView({ settings = {}, status = {}, activeTab = nul
       title: `${actionLabel} in tab ${Number(activeAction.tabId)}`,
       detail: Number(status.pendingCommands) > 1
         ? `${Number(status.pendingCommands) - 1} more action${Number(status.pendingCommands) === 2 ? '' : 's'} queued.`
-        : 'Hermes is operating the leased tab now.',
+        : 'Hermes is using an attached tab now.',
       canEnable: false,
       canPause: true,
       canStop: true,
@@ -197,6 +283,7 @@ export function browserControlView({ settings = {}, status = {}, activeTab = nul
       detail: 'Open a normal HTTP or HTTPS page before attaching Hermes Control.',
       canEnable: false,
       canDetach: true,
+      attention: true,
     });
   }
   if (!leasedTabIds.includes(activeTabId)) {
@@ -206,10 +293,11 @@ export function browserControlView({ settings = {}, status = {}, activeTab = nul
       title: 'This tab is not attached',
       detail: leaseCount
         ? `Control is active on ${leaseCount} other tab${leaseCount === 1 ? '' : 's'}. Attach this tab before asking Hermes to operate it.`
-        : 'The controller is connected, but no tab is leased. Attach this tab before asking Hermes to operate it.',
+        : 'Hermes Control is connected, but no tab is attached. Attach this tab before asking Hermes to operate it.',
       canEnable: false,
       canAttach: true,
       canDetach: true,
+      attention: true,
     });
   }
   if (currentTarget?.availability !== 'available'
@@ -219,20 +307,48 @@ export function browserControlView({ settings = {}, status = {}, activeTab = nul
       state: 'preparing',
       tone: 'warn',
       title: 'Preparing this tab',
-      detail: 'The lease is owned. Hermes is waiting for the exact page document to become ready.',
+      detail: 'This tab is attached. Hermes is waiting for the exact page document to become ready.',
       canEnable: false,
       canPause: true,
       canDetach: true,
     });
   }
+  const note = Object.hasOwn(CONTROL_NOTES, status?.lastNote?.code) ? CONTROL_NOTES[status.lastNote.code] : '';
   return baseView({
     state: 'ready',
-    tone: 'ok',
+    tone: note ? 'warn' : 'ok',
     title: 'This tab is ready',
-    detail: 'This exact tab is leased. Hermes can operate it on the first controlled turn.',
+    detail: note || 'This exact tab is attached. Hermes can operate it on the first controlled turn.',
     canEnable: false,
     canPause: true,
     canStop: Number(status.pendingCommands) > 0,
     canDetach: true,
   });
+}
+
+// Build the visible approval line from a message key when the panel can translate,
+// and prefix a batch step only from the structured step fields so it stays translatable.
+export function formatBrowserControlApprovalReason(pendingApproval, { t, translateText } = {}) {
+  if (!pendingApproval || typeof pendingApproval !== 'object') return '';
+  const fallback = String(pendingApproval.reason || 'This browser action requires approval.');
+  const hasKey = Boolean(pendingApproval.reasonKey) && typeof t === 'function';
+  let body = hasKey
+    ? t(pendingApproval.reasonKey, pendingApproval.reasonParams || {})
+    : (typeof translateText === 'function' ? translateText(fallback) : fallback);
+  const step = Number(pendingApproval.stepNumber);
+  const total = Number(pendingApproval.stepTotal);
+  if (Number.isInteger(step) && step > 0 && Number.isInteger(total) && total > 0) {
+    const prefix = typeof t === 'function'
+      ? t('browser_control.approval.step_prefix', { current: step, total })
+      : `Step ${step} of ${total}:`;
+    body = `${prefix} ${body}`;
+  }
+  if (String(pendingApproval.controllerId || '').startsWith('background-')) {
+    const tab = Number(pendingApproval.tabId);
+    const tabLabel = Number.isInteger(tab) && tab > 0 ? String(tab) : '';
+    return typeof t === 'function'
+      ? t('browser_control.approval.background_task', { tab: tabLabel, reason: body })
+      : (tabLabel ? `Background task tab ${tabLabel}: ${body}` : `Background task tab: ${body}`);
+  }
+  return body;
 }

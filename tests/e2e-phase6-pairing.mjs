@@ -7,18 +7,19 @@
  * and completes readiness on its own.
  */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { launchChrome } from './e2e-chrome-env.mjs';
 
 import {
   DIST,
   ROOT,
   chromeExecutable,
+  ensureExtensionStartupPage,
   fetchJson,
   killChrome,
   unpackedExtensionId,
@@ -223,7 +224,7 @@ async function main() {
   let chromeStderr = '';
   try {
     const extensionId = unpackedExtensionId(DIST);
-    chrome = spawn(chromeExecutable(), [
+    chrome = launchChrome(chromeExecutable(), [
       '--headless=new',
       '--no-sandbox',
       '--disable-gpu',
@@ -242,6 +243,7 @@ async function main() {
     await waitFor(() => existsSync(activePort));
     const [portLine] = (await readFile(activePort, 'utf8')).trim().split('\n');
     const devtoolsBase = `http://127.0.0.1:${Number(portLine)}`;
+    await ensureExtensionStartupPage(devtoolsBase, extensionId);
     const version = await fetchJson(`${devtoolsBase}/json/version`);
     browser = new (await import('./e2e-phase6-browser-control.mjs')).CdpClient(version.webSocketDebuggerUrl);
     await browser.connect();

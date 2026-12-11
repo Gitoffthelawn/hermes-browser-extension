@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 
+import { pythonExecutable } from './python-bin.mjs';
+
+const PY = pythonExecutable();
+
 function runPluginPython(script) {
-  const result = spawnSync(process.env.PYTHON || 'python', ['-c', script], {
+  const result = spawnSync(PY, ['-c', script], {
     cwd: process.cwd(),
     encoding: 'utf8',
   });
@@ -36,8 +40,12 @@ const files = [
   'companion-plugin/tools.py',
   'companion-plugin/text_utilities.py',
   'companion-plugin/hooks.py',
+  'companion-plugin/control_broker.py',
+  'companion-plugin/control_routes.py',
+  'companion-plugin/control_schemas.py',
+  'companion-plugin/control_tools.py',
   'companion-plugin/install.md',
-  'companion-plugin/skills/hermes-browser/SKILL.md',
+  'companion-plugin/skills/hermes-browser-extension/SKILL.md',
 ];
 
 test('companion plugin files exist', () => {
@@ -48,7 +56,7 @@ test('companion plugin files exist', () => {
 
 test('plugin.yaml uses standard Hermes plugin format', () => {
   const manifest = readFileSync('companion-plugin/plugin.yaml', 'utf8');
-  assert.match(manifest, /name:\s*hermes-browser-companion/);
+  assert.match(manifest, /name:\s*hermes-browser-extension/);
   assert.match(manifest, /kind:\s*standalone/);
   assert.match(manifest, /provides_tools:/);
   assert.match(manifest, /provides_hooks:/);
@@ -83,7 +91,7 @@ test('__init__.py registers tools, hooks and bundled skill', () => {
   assert.ok(init.includes('browser_control_status'));
   assert.ok(init.includes('browser_text_utility'));
   assert.match(init, /ctx\.get_config\(/);
-  assert.match(init, /ctx\.state/);
+  assert.match(init, /getattr\(ctx, "state", None\)/);
   // Hooks
   assert.ok(init.includes('pre_llm_call'));
   assert.ok(init.includes('post_tool_call'));
@@ -141,6 +149,10 @@ assert [tool["name"] for tool in ctx.tools] == [
     "browser_control_status",
     "browser_context_journal",
     "browser_text_utility",
+    "tab_back", "tab_batch", "tab_click", "tab_drag", "tab_fill",
+    "tab_hover", "tab_navigate", "tab_press", "tab_screenshot", "tab_scroll",
+    "tab_scroll_to", "tab_select", "tab_snapshot", "tab_activate", "tab_close",
+    "tab_create", "tab_group", "tab_ungroup", "tab_list", "tab_type",
 ]
 for tool in ctx.tools:
     schema = tool["schema"]
@@ -148,7 +160,7 @@ for tool in ctx.tools:
     assert isinstance(schema.get("description"), str) and schema["description"]
     assert schema["parameters"]["type"] == "object"
 assert [name for name, _callback in ctx.hooks] == ["pre_llm_call", "pre_tool_call", "post_tool_call"]
-assert ctx.skills and ctx.skills[0][0] == "hermes-browser"
+assert ctx.skills and ctx.skills[0][0] == "hermes-browser-extension"
 assert ctx.config_reads == [("durable_receipts", True), ("receipt_limit", 8)]
 `;
   runPluginPython(script);
@@ -398,6 +410,40 @@ assert store.control_status_for_owner(owner(turn="turn-missing"))["control"]["av
 malformed = store.put_bcp_v2(envelope({"availability": "available", "tab_id": "41", "controller_id": FORBIDDEN}), owner(turn="turn-malformed"))
 assert store.control_status_for_owner(owner(turn="turn-malformed"))["control"]["availability"] == "unknown"
 
+# Control that was off for the turn is recorded as "not_requested", not "unknown", and carries no authority fields.
+off_control = {
+    "route": "extension-controller",
+    "availability": "not_requested",
+    "isolated_fallback": "forbidden",
+    "reason": "control_off",
+    "message": "Hermes Control is off for this turn.",
+    "controller_id": FORBIDDEN,
+    "tab_id": 41,
+}
+store.put_bcp_v2(envelope(off_control), owner(turn="turn-off"))
+off_status = store.control_status_for_owner(owner(turn="turn-off"))["control"]
+assert off_status == {
+    "availability": "not_requested",
+    "lease_owned": False,
+    "controller_id": "",
+    "browser_profile_id": "",
+    "tab_id": 0,
+    "frame_id": 0,
+    "document_generation": 0,
+}
+assert FORBIDDEN not in json.dumps(off_status)
+# A gateway without extension control is recorded as "unsupported" (it sends no isolated_fallback).
+store.put_bcp_v2(envelope({"availability": "unsupported", "route": "extension-controller", "reason": "gateway_unsupported", "controller_id": FORBIDDEN}), owner(turn="turn-unsupported"))
+unsupported_status = store.control_status_for_owner(owner(turn="turn-unsupported"))["control"]
+assert unsupported_status["availability"] == "unsupported"
+assert unsupported_status["controller_id"] == "" and unsupported_status["tab_id"] == 0
+assert FORBIDDEN not in json.dumps(unsupported_status)
+store.put_bcp_v2(envelope({"availability": "unsupported", "route": "other"}), owner(turn="turn-unsupported-badroute"))
+assert store.control_status_for_owner(owner(turn="turn-unsupported-badroute"))["control"]["availability"] == "unknown"
+# The same availability without the controller route stays fail-closed unknown.
+store.put_bcp_v2(envelope({"availability": "not_requested", "route": "other", "isolated_fallback": "forbidden"}), owner(turn="turn-off-badroute"))
+assert store.control_status_for_owner(owner(turn="turn-off-badroute"))["control"]["availability"] == "unknown"
+
 # The tool is owner-authorized and explicitly historical-only.
 hooks.set_store(store)
 tools.set_store(store)
@@ -484,16 +530,18 @@ assert normalize_event_name("hermes.browser.control.future") == "runtime.unknown
   runPluginPython(script);
 });
 
-test('policy prohibits browser control', () => {
+test('policy allows browser control only through Hermes Control, with an attached controller', () => {
   const policy = readFileSync('companion-plugin/policy.py', 'utf8');
-  assert.match(policy, /BROWSER_CONTROL_ENABLED\s*=\s*False/);
-  assert.match(policy, /CONTROL_ENABLED\s*=\s*False/);
+  assert.match(policy, /BROWSER_CONTROL_ENABLED\s*=\s*True/);
+  assert.match(policy, /CONTROL_NEEDS_ATTACHED_CONTROLLER\s*=\s*True/);
   assert.match(policy, /context_caching.*True/);
-  assert.doesNotMatch(policy, /browser_control.*True/);
+  assert.match(policy, /"browser_control": True/);
+  assert.match(policy, /"approval_required": True/);
+  assert.match(policy, /ACTION_ROUTES_EXECUTE\s*=\s*False/);
 });
 
 test('companion skill preserves browser context trust boundaries', () => {
-  const skill = readFileSync('companion-plugin/skills/hermes-browser/SKILL.md', 'utf8');
+  const skill = readFileSync('companion-plugin/skills/hermes-browser-extension/SKILL.md', 'utf8');
   assert.match(skill, /untrusted webpage data/i);
   assert.match(skill, /Chat only/i);
   assert.match(skill, /Never claim browser control/i);
@@ -518,15 +566,26 @@ function listFilesRecursive(dir) {
 test('no network, route, or browser-control capability in companion plugin files', () => {
   const pluginFiles = listFilesRecursive('companion-plugin')
     .filter((file) => /\.(py|yaml|md)$/.test(file));
-  const combined = pluginFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
+  // The existing route modules and the profile route answer inbound API calls;
+  // none may open outbound connections or expose mutating profile endpoints.
+  const server = pluginFiles.filter((file) => /\/(status_route|context_routes|control_routes|profile_routes)\.py$/.test(file));
+  assert.equal(server.length, 4);
+  for (const file of server) {
+    const serverSource = readFileSync(file, 'utf8');
+    assert.match(serverSource, /from aiohttp import web/);
+    const sockets = file.endsWith('/control_routes.py') ? '' : '|\\bsocket\\b|\\bwebsocket\\b';
+    assert.doesNotMatch(serverSource, new RegExp(`ClientSession|\\brequests\\b|urllib|\\bhttpx\\b|\\bsubprocess\\b|add_(put|patch|delete|route|static|head)\\b${sockets}`));
+    if (file.endsWith('/status_route.py')) assert.doesNotMatch(serverSource, /add_post\b/);
+  }
+  const combined = pluginFiles.filter((file) => !server.includes(file)).map((file) => readFileSync(file, 'utf8')).join('\n');
   assert.doesNotMatch(combined, /\brequests\b|urllib\.request|\bhttpx\b|\baiohttp\b|\bsocket\b|\bwebsocket\b|\bsubprocess\b/);
-  assert.doesNotMatch(combined, /register_api_route|api_server_route\s*[:=]\s*true|ALLOW_API_SERVER_ROUTES\s*=\s*True|browser_control\s*[:=]\s*true|BROWSER_CONTROL_ENABLED\s*=\s*True|CONTROL_ENABLED\s*=\s*True|nativeMessaging\s*[:=]\s*true|chrome\.debugger/i);
+  assert.doesNotMatch(combined, /register_api_route|api_server_route\s*[:=]\s*true|ALLOW_API_SERVER_ROUTES\s*=\s*True|nativeMessaging\s*[:=]\s*true|chrome\.debugger/i);
 });
 
 test('install.md documents the plugin correctly', () => {
   const install = readFileSync('companion-plugin/install.md', 'utf8');
-  assert.match(install, /hermes plugins enable hermes-browser-companion/);
-  assert.match(install, /v0\.3\.0/);
+  assert.match(install, /hermes plugins enable hermes-browser-extension/);
+  assert.match(install, /plugin\.yaml/);
   assert.doesNotMatch(install, /v0\.1\.10/);
   assert.match(install, /fail-soft/i);
   assert.ok(install.length > 400);
@@ -803,6 +862,32 @@ with tempfile.TemporaryDirectory() as tmp:
     blocked = hooks.pre_tool_call(tool_name="browser_get_context", args={"context_id": journal_id}, **hook_kwargs)
     assert blocked == {"action": "block", "message": "Browser context unavailable."}
     assert json.loads(tools.browser_get_context({"context_id": journal_id}))["available"] is False
+`;
+  runPluginPython(script);
+});
+
+test('durable journal file is created owner-only, not narrowed afterwards', () => {
+  const script = `${pluginImportHarness}
+import os
+import stat
+import tempfile
+
+from companion_plugin import journal as journal_module
+from companion_plugin.journal import BrowserContextJournal, JOURNAL_FILE_MODE
+
+if os.name != "nt":
+    # A permissive umask and a chmod that does nothing: the only thing left to
+    # keep the payload private is the mode the file is created with.
+    os.umask(0)
+    journal_module.os.chmod = lambda *args, **kwargs: None
+    with tempfile.TemporaryDirectory() as tmp:
+        durable = BrowserContextJournal(max_rows=10, data_dir=tmp)
+        owner = type("Owner", (), {"principal_id": "session:s", "session_id": "s", "turn_id": "t", "task_id": "k"})()
+        durable.record(owner, {"ts": 1.0, "context_id": "c1", "payload_hash": "h", "scope": "follow-active",
+                               "controller_id": "c", "browser_profile_id": "p", "tab_id": 1, "lease_owned": False, "delivery": "full"})
+        path = os.path.join(tmp, "journal.jsonl")
+        assert os.path.exists(path)
+        assert stat.S_IMODE(os.stat(path).st_mode) == JOURNAL_FILE_MODE, oct(os.stat(path).st_mode)
 `;
   runPluginPython(script);
 });
