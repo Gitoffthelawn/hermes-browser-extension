@@ -141,6 +141,7 @@ export default Object.freeze({
     "solar-"
   ],
   "codex": {
+    "gpt-6.3-astra": 272000,
     "gpt-6.2-astra": 272000,
     "gpt-6.2-sol": 500000,
     "gpt-6-astra": 272000,
@@ -175,7 +176,8 @@ export default Object.freeze({
     "gpt-6.1-sol",
     "gpt-6.1-terra",
     "gpt-6.2-sol",
-    "gpt-6.2-astra"
+    "gpt-6.2-astra",
+    "gpt-6.3-astra"
   ],
   "snapshotBases": [
     "gpt-5.6-sol",
@@ -188,6 +190,6 @@ export default Object.freeze({
   "cap": 900000,
   "floor": 272000,
   "fallback": 256000,
-  "source": "hermes-upstream",
-  "sourceSha256": "eb90d588b0a11868137efb7b1e6ced6a9106619f4b8ad14b7e5a59c4b1223521"
+  "source": "installed-hermes-agent",
+  "sourceSha256": "8e012d7c2c9abfa476d1a8c32ee5ac266ffb82100dc84aaca78511299adc497f"
 });

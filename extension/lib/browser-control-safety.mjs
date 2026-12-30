@@ -102,8 +102,16 @@ function compact(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
 }
 
+// What a person reads, for matching: soft hyphens, zero-width characters and other invisible code points
+// removed, and compatibility forms such as fullwidth letters folded to the plain ones.
+function readableLabel(value) {
+  return String(value || '').normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+}
+
+// An invisible character can split a word or stand in for a space, so a label is matched as written, with
+// invisibles removed, and with a zero-width space read as a space. Nothing that matched before stops matching.
 function targetDescriptor(target = {}) {
-  return [
+  const written = [
     target.role,
     target.name,
     target.label,
@@ -112,6 +120,7 @@ function targetDescriptor(target = {}) {
     target.autocomplete,
     target.placeholder,
   ].map(compact).filter(Boolean).join(' ');
+  return [...new Set([written, readableLabel(written), readableLabel(written.replace(/\u200B/g, ' '))])].join(' ');
 }
 
 // The name a person could use to recognise the control. Role and input type
@@ -330,14 +339,24 @@ export const YOLO_MODE_ALLOWED_APPROVALS = new Map([
   ['browser_drag', Object.freeze(['drag-action'])],
 ]);
 
-const YOLO_CONSEQUENTIAL_RE = /\b(?:confirm|purchase|order|book|reserve|donate|sign.?out|log.?out|sign.?up|register|cancel|unsubscribe|accept|agree|authori[sz]e|grant|allow|share|archive|leave|block|report|complete|finish|finali[sz]e|proceed|enrol+|claim|redeem|renew|upgrade|downgrade|activate|deactivate|follow|unfollow|like|vote|repl(?:y|ies)|comments?|sign.?in|log.?in|carts?|baskets?|rsvp|discard|empty|erase|wipe|trash|destroy|terminate|withdraw|deposit|bid|bids|join|unlock|tip|pledge|sponsor|rent|hire|top.?up)\b/i;
+const YOLO_CONSEQUENTIAL_RE = /\b(?:confirm|purchase|order|book|reserve|donate|sign.?out|log.?out|sign.?up|register|cancel|unsubscribe|accept|agree|authori[sz]e|grant|allow|share|archive|leave|block|report|complete|finish|finali[sz]e|proceed|enrol+|claim|redeem|renew|upgrade|downgrade|activate|deactivate|follow|unfollow|like|vote|repl(?:y|ies)|comments?|sign.?in|log.?in|carts?|baskets?|rsvp|discard|empty|erase|wipe|trash|destroy|terminate|withdraw|deposit|bid|bids|join|unlock|tip|pledge|sponsor|rent|hire|top.?up|uninstall|purge|shut ?down|disable|turn off|sell|refund|sign|log.?off|disconnect|unlink|unpublish|upvote|downvote|repost|retweet|add friend|connect|free trial|suspend|ban|kick|reject|decline|yes)\b/i;
+// Words harmless on their own (close, clear, stop, drop, format) count only with what they act on.
+const YOLO_ACTS_ON_RE = /\b(?:close (?:a |an |all |my |your |our |the |this |these |existing )?accounts?|end (?:a |an |all |my |your |our |the |this |these |existing )?(?:subscription|membership|plan)s?|drop (?:a |an |all |my |your |our |the |this |these |existing )?(?:database|table|collection|indexe?)s?|format (?:a |an |all |my |your |our |the |this |these |existing )?(?:disk|drive|card)s?|stop (?:a |an |all |my |your |our |the |this |these |existing )?(?:(?:instance|server|service)s?|sharing)|clear (?:data|history|everything)|clear \w+ (?:data|history|everything)|clear \w+ \w+ (?:data|history|everything)|make public|make \w+ public|make \w+ \w+ public)\b/i;
 const YOLO_CURRENCY_CODES = 'usd|eur|gbp|jpy|dkk|sek|nok|chf|cad|aud|pln|try|idr|vnd|brl|inr|rub|uah|krw|cny|thb|kr\\.?|zł|rp';
 const YOLO_PRICE_RE = new RegExp(
   `[$€£¥₹₩₽¢₺₫₴฿]|\\p{N}[\\p{N}.,'\\s]*[-–—.,:]*\\s*(?:${YOLO_CURRENCY_CODES})(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:${YOLO_CURRENCY_CODES})[.:]?\\s*\\p{N}`,
   'iu',
 );
+// Words that are also everyday ones (a part, "at", a list, an inbox, places, posts): these count only as
+// the whole label.
+const YOLO_BARE_WORD_RE = /^[^\p{L}\p{N}]*(?:at|del|dele|deel|stem|daftar|masuk|posten|plaatsen|poster|posta|posting|voter|importer|chuyển|đăng|mời)[^\p{L}\p{N}]*$/iu;
 const YOLO_LOCAL_CONSEQUENTIAL_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${[
   'kauf\\p{L}*', 'bestell\\p{L}*', 'bezahl\\p{L}*', 'zahlung\\p{L}*', 'lösch\\p{L}*', 'absend\\p{L}*', 'bestätig\\p{L}*',
+  'plati(?!(?:num|ng)(?![\\p{L}\\p{N}]))\\p{L}*',
+  '(?:kupi|po[šs]alji|obri[šs]i|potvrdi|naru[čc]i)\\p{L}*',
+  '(?:izbri[šs]i|poru[čc]i|otka[žz]i|prijavi|podijeli|podeli|uplati)\\p{L}*',
+  '(?:prihvati|rezervi[šs]i|ukloni|odjavi|прихвати|резервиши|уклони|одјави)\\p{L}*',
+  '(?:плати|купи|пошаљи|обриши|потврди|наручи|избриши|поручи|откажи|пријави|подели|подијели|уплати)\\p{L}*',
   'buchen', 'abmeld\\p{L}*', 'abonnier\\p{L}*', 'kündig\\p{L}*', 'entfern\\p{L}*', 'veröffentlich\\p{L}*',
   'achet\\p{L}*', 'commander', 'commande', 'payer', 'paiement', 'supprim\\p{L}*', 'envoy\\p{L}*', 'valider',
   'réserv\\p{L}*', 'déconnect\\p{L}*', 'abonn\\p{L}*', 'publier',
@@ -363,25 +382,105 @@ const YOLO_LOCAL_CONSEQUENTIAL_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${[
   'đấu giá', 'tham gia', 'mở khóa', 'mở khoá', 'tiền boa', 'thuê', 'nạp tiền',
   'beli', 'bayar', 'pesan', 'hapus', 'kirim', 'konfirmasi', 'keluar', 'langganan', 'terbitkan',
   'mua', 'thanh toán', 'đặt hàng', 'đặt chỗ', 'đặt phòng', 'xóa', 'xoá', 'gửi', 'xác nhận', 'đăng xuất', 'đăng ký',
+  // The rest of the words guides/security.md lists, plus remove, cancel, discard and reset, per language.
+  // The lookaheads keep everyday "load more" and "keep reading" buttons free of a card.
+  'indsend', 'sende', 'fjern\\p{L}*', 'annull\\p{L}*', 'kass[eé]r', 'nulstil', 'bekræfte', 'accept[eé]r\\p{L}*',
+  'godkend\\p{L}*', 'tillad\\p{L}*', 'del (?:med|dette|på)', 'dele med', 'følg', 'stem på', 'svar', 'komment[eé]r', 'log ind',
+  'tilmeld\\p{L}*', 'kurv', 'don[eé]r', 'deltag', 'arkiv[eé]r',
+  'einreichen', 'senden', 'schicken', 'abbrech\\p{L}*', 'storn\\p{L}*', 'verwerfen', 'zurücksetzen', 'akzeptier\\p{L}*',
+  'annehmen', 'genehmig\\p{L}*', 'erlauben', 'zulassen', 'teilen', '(?<!(?:alle|\\d) )folgen', 'abstimmen', 'antwort\\p{L}*',
+  'kommentier\\p{L}*', 'kommentar', 'anmeld\\p{L}*', 'einloggen', 'ausloggen', 'registrier\\p{L}*', 'warenkorb',
+  'spende\\p{L}*', 'abbestell\\p{L}*', 'hochladen', 'herunterladen', 'archivieren',
+  'quitar', 'cancelar', 'anular', 'descartar', 'restablecer', 'reiniciar', 'aceptar', 'aprobar', 'permitir',
+  'compartir', 'seguir(?!\\s+(?:leyendo|lendo|viendo|vendo|comprando))', 'votar', 'responder', 'comentar', 'iniciar sesión',
+  'acceder', 'registrarse', 'carrito', 'cesta', 'donar', 'darse de baja', 'subir(?!\\s+arriba)',
+  'cargar(?!\\s+m[aá]s)', 'descargar', 'archivar',
+  'soumettre', 'effacer', 'retirer', 'annuler', 'abandonner', "ignorer(?!\\s+(?:l['’]annonce|la publicité))",
+  'réinitialiser', 'confirmer', 'approuver', 'autoriser', 'permettre', 'partager', 'suivre(?!\\s+(?:mon|ma|mes|le|la|les|votre) (?:colis|livraison))', 'voter (?:pour|contre|maintenant|ici)',
+  'répondre', 'commenter', 'se connecter', 'connexion', "s['’]inscrire", 'panier', 'faire un don', 'désabonn\\p{L}*',
+  'importer (?:un|une|des|les|le|la|mes|vos|ces)', 'téléverser', 'télécharger', 'archiver',
+  'ajukan', 'mengirim', 'menghapus', 'batal\\p{L}*', 'buang', 'atur ulang', 'mengatur ulang', 'terima(?!\\s+kasih)',
+  'menerima', 'setujui', 'menyetujui', 'izinkan', 'mengizinkan', 'bagikan', 'membagikan', 'ikuti', 'balas',
+  'membalas', 'komentar', 'masuk (?:ke|akun|sekarang)', 'daftar (?:sekarang|akun|gratis|sebagai)', 'keranjang', 'donasi',
+  'berhenti berlangganan', 'unggah', 'mengunggah', 'unduh', 'arsipkan', 'mengonfirmasi', 'beri suara',
+  'rimuovi', 'cancella', 'scarta', 'ripristina', 'reimposta', 'accetta', 'approva\\p{L}*', 'consenti',
+  'condividi', 'segui', 'vota', 'rispondi', 'commenta', 'accedi', 'registrati', 'iscriviti', 'carrello', 'dona',
+  'disdici', 'carica(?!\\s+(?:altr\\p{L}*|ancora|di più))', 'scarica', 'archivia',
+  'indienen', 'versturen', 'sturen', 'annuleren', 'verwerpen', 'opnieuw instellen', 'accepteer',
+  'goedkeuren', 'toestaan', 'delen', 'deel (?:met|dit|deze)', 'volgen', 'stemmen', 'antwoord\\p{L}*', 'reageren', 'opmerking',
+  'inloggen', 'aanmelden', 'registreren', 'winkelwagen', 'doneren', 'uitschrijven', 'uploaden', 'downloaden',
+  'publiceren', 'archiveren',
+  'anuluj', 'odrzuć', 'zresetuj', 'skasuj', 'akceptuj', 'zaakceptuj', 'zatwierdź', 'zezwól', 'udostępnij',
+  'obserwuj', 'zagłosuj', 'odpowiedz', 'komentarz', 'skomentuj', 'zaloguj', 'zarejestruj', 'koszyka', 'wpłać',
+  'wypisz', 'prześlij', 'pobierz', 'archiwizuj',
+  'apagar', 'deletar', 'remover', 'redefinir', 'aceitar', 'aprovar', 'compartilhar', 'partilhar', 'entrar',
+  'iniciar sessão', 'cadastrar', 'inscrever\\p{L}*', 'carrinho', 'doar', 'carregar(?!\\s+mais)', 'baixar',
+  'arquivar',
+  'kaldır', 'İptal', 'iptal', 'vazgeç', 'sıfırla', 'kabul et', 'İzin ver', 'izin ver', 'paylaş', 'takip et',
+  'oy ver', 'yanıtla', 'cevapla', 'yorum', 'giriş yap', 'oturum aç', 'oturumu kapat', 'kaydol', 'sepet\\p{L}*',
+  'bağış', 'abonelikten çık', '(?<!daha fazla )yükle', 'İndir', 'indir', 'arşivle',
+  'gỡ', 'loại bỏ', 'hủy', 'huỷ', 'bỏ(?!\\s+qua)', 'đặt lại', 'chấp nhận', 'đồng ý', 'phê duyệt', 'cho phép',
+  'chia sẻ', 'theo dõi', 'bình chọn', 'trả lời', 'bình luận', 'đăng nhập', 'thêm vào giỏ', 'quyên góp',
+  'tải lên', 'tải xuống', 'lưu trữ',
+  'ophæv\\p{L}*', 'membatalkan', 'annuleer',
+  // The other verbs on the English list above, per language: tests/browser-control-yolo-languages.test.mjs
+  // lists them verb by verb. da, de, es, fr:
+  'slå op', 'opslå', 'offentliggør', 'publicer', 'tilbagekald\\p{L}*', 'overfør', 'til kassen', 'gå til betaling',
+  'inviter', 'invitér', 'flet', 'sammenflet', 'udrul', 'implementer', 'hent(?!\\s+(?:flere|mere))', 'overskriv',
+  'jetzt posten', 'jetzt zahlen', 'zur kasse', 'widerrufen', 'entziehen', 'überweisen', 'übertragen', 'transferieren',
+  'einladen', 'zusammenführen', 'mergen', 'bereitstellen', 'ausrollen', 'überschreiben',
+  'mandar', 'postear', 'revocar', 'transferir', 'invitar', 'fusionar', 'combinar', 'implementar',
+  'desplegar(?!\\s+(?:menú|todo))', 'sobrescribir', 'reemplazar',
+  'enlever', 'révoqu\\p{L}*', 'passer à la caisse', 'transférer', 'virer', 'virement', 'invitez', 'fusionner',
+  'déployer', 'écraser', 'remplacer',
+  // id, it, nl, pl:
+  'publikasikan', 'cabut', 'berlangganan', '(?<!-)undang(?!-)', 'mengundang', 'gabungkan', 'sebarkan', 'timpa',
+  'revoca', 'alla cassa', 'trasferisci', 'bonifico', 'invita', 'unisci', 'distribuisci', 'sovrascrivi',
+  'bericht plaatsen', 'alles wissen', 'intrekken', 'resetten', 'afrekenen', 'naar de kassa', 'overmaken',
+  'overboeken', 'overdragen', 'uitnodigen', 'samenvoegen', 'uitrollen', 'implementeren', 'overschrijven',
+  'publikuj', 'unieważnij', 'odwołaj', 'cofnij (?:dostęp|uprawnienia|zgodę)', 'resetuj', 'do kasy', 'przelej',
+  'przekaż', 'wykonaj przelew', 'zasubskrybuj', 'zaproś', 'scal', 'połącz(?!\\s+się)', 'wdróż', 'wgraj', 'nadpisz', 'zastąp',
+  // pt-BR, tr, vi:
+  'submeter', 'postar', 'revogar', 'convidar', 'mesclar', 'unir', 'implantar', 'sobrescrever', 'substituir',
+  'yayımla', 'geri çek', 'ödemeye geç', 'havale', 'aktar', 'davet et', 'birleştir', 'dağıt', 'yayına al', 'üzerine yaz',
+  'nộp', 'đăng bài', 'đăng tin', 'xuất bản', 'thu hồi', 'chuyển khoản', 'chuyển tiền', 'mời (?:bạn bè|thành viên)', 'hợp nhất', 'gộp',
+  'triển khai', 'tải về', 'ghi đè',
 ].join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 const YOLO_NON_LATIN_LETTER_RE = /(?=\p{L})\P{Script=Latin}/u;
 const YOLO_LATIN_LETTER_RE = /\p{Script=Latin}/u;
 
 function yoloProtectedTarget(node) {
   if (!node || typeof node !== 'object') return false;
-  const descriptor = targetDescriptor(node);
+  // visibleText is what the live read found on screen, when the accessible name says something else.
+  const descriptor = `${targetDescriptor(node)} ${targetDescriptor({ name: node.visibleText })}`;
   return node.sensitive === true
     || Boolean(focusedFieldRefusal(node))
+    // The name, and the on-screen text where the live read provides it (#275).
+    || [accessibleName(node), String(node.visibleText || '')].some((label) => YOLO_BARE_WORD_RE.test(label))
     || APPROVAL_LABEL_RE.test(descriptor)
     || YOLO_CONSEQUENTIAL_RE.test(descriptor)
+    || YOLO_ACTS_ON_RE.test(descriptor)
     || YOLO_PRICE_RE.test(descriptor)
-    || YOLO_LOCAL_CONSEQUENTIAL_RE.test(descriptor);
+    || YOLO_LOCAL_CONSEQUENTIAL_RE.test(descriptor.normalize('NFC'));
+}
+
+// The words on screen, when they and not the control's name are why YOLO mode holds it back: the card
+// should name what the person sees. A long text starts at its last consequential words, where buttons sit.
+export function yoloShownWords(node) {
+  const text = compact(node?.visibleText);
+  if (!text || yoloProtectedTarget({ ...node, visibleText: '' }) || !yoloProtectedTarget(node)) return '';
+  if (text.length <= 80) return text;
+  const words = text.split(' ');
+  const at = words.findLastIndex((_word, start) => yoloProtectedTarget({ name: words.slice(start, start + 3).join(' ') }));
+  return `\u2026 ${words.slice(Math.max(0, at)).join(' ')}`;
 }
 
 function yoloUnreadablePress(node) {
   if (!node) return false;
   const name = accessibleName(node);
-  return YOLO_NON_LATIN_LETTER_RE.test(name) || !YOLO_LATIN_LETTER_RE.test(name);
+  // On-screen text in another script is as unreadable as such a name; a lone symbol like × is not.
+  return YOLO_NON_LATIN_LETTER_RE.test(name) || !YOLO_LATIN_LETTER_RE.test(name)
+    || YOLO_NON_LATIN_LETTER_RE.test(compact(node.visibleText));
 }
 
 export function yoloPressStillOrdinary(node) {
@@ -401,13 +500,17 @@ function liveCounterpart(stored, live) {
 }
 
 export function applyYoloMode(policy, {
-  action = '', target = null, destination = null, live = null, enabled = false,
+  action = '', args = {}, target = null, destination = null, live = null, enabled = false,
 } = {}) {
   if (enabled !== true || !yoloModeCandidate(policy, action)) return policy;
   const liveTarget = liveCounterpart(target, live?.target);
   const liveDestination = liveCounterpart(destination, live?.destination);
   if (!liveTarget.ok || !liveDestination.ok) return policy;
   if ([target, destination, liveTarget.node, liveDestination.node].some(yoloProtectedTarget)) return policy;
+  // Picking an option can be the consequential step, whatever the dropdown is called. Read the option as
+  // asked for and as the page shows it; a value like delete_selected reads as two words.
+  if (compact(action) === 'browser_select' && [args.value ?? args.option, liveTarget.node?.choice]
+    .some((text) => yoloProtectedTarget({ name: String(text ?? '').replace(/_/g, ' ') }))) return policy;
   if (compact(action) === 'browser_click' && liveTarget.node && !accessibleName(liveTarget.node)) return policy;
   if (['browser_click', 'browser_drag'].includes(compact(action))
     && [target, destination, liveTarget.node, liveDestination.node].some(yoloUnreadablePress)) return policy;

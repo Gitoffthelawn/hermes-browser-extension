@@ -55,7 +55,7 @@ test('the connection tools show one state at a time and keep their controls squa
 test('Add opens a window of its own that makes a new connection, never a copy of the current one', () => {
   assert.match(html, /<section id="addConnectionDialog"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*hidden>/);
   assert.match(panel, /els\.savedConnectionAdd\?\.addEventListener\('click', openAddConnectionWindow\)/);
-  assert.match(panel, /addSavedConnection\(base, name \|\| t\('connections\.default_name'[\s\S]*?crypto\.randomUUID\(\), connection\)/);
+  assert.match(panel, /addSavedConnection\(base, proposed, crypto\.randomUUID\(\), connection\)/);
   assert.match(panel, /OVERLAY_SCROLL_AREAS = '[^']*\.add-connection-body/);
   const window = html.slice(html.indexOf('id="addConnectionDialog"'), html.indexOf('id="profileSwitchDialog"'));
   assert.doesNotMatch(window, /<form/, 'a form in here would be a form inside the Settings form');
@@ -69,7 +69,7 @@ test('a connection added without a key starts signing in when its panel opens, a
 });
 
 test('Options changes the connection in use through the same window, and Hermes Cloud has none', () => {
-  assert.match(html, /<button id="savedConnectionOptions" type="button" data-i18n="connections\.options">/);
+  assert.match(html, /<button id="savedConnectionOptions" class="pixel-icon-button" type="button" aria-label="Connection options" data-tip="Connection options" data-i18n-aria-label="addconn\.title_options" data-i18n-tip="addconn\.title_options"><svg [^>]*data-icon="settings-cog"/);
   assert.match(panel, /els\.savedConnectionOptions\?\.addEventListener\('click', openConnectionOptionsWindow\)/);
   assert.match(panel, /els\.savedConnectionOptions\.disabled = savedConnectionBusy \|\| settings\.connectionMode === 'cloud'/);
   assert.match(panel, /else if \(action === 'options'\) next = \{ \.\.\.base, connectionHeaders: options\.headers, connectionTrustSelfSigned: options\.trustSelfSigned \}/);

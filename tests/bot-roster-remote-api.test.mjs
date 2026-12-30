@@ -60,7 +60,7 @@ function rosterHarness({ mode = 'remote-api', key = 'remote-key', roster = null,
     adoptSyncedGroupChats: () => {},
     writeLastKnownRoster: async (value) => { seen.writes.push(value); },
     readLastKnownRoster: async () => ({ agents: [] }),
-    renderProfiles() {}, renderBotModeRoster() {}, renderBotModeGroupChats() {}, renderActiveProfileIndicator() {},
+    renderProfiles() {}, renderRosterSurfaces() {}, renderActiveProfileIndicator() {},
     renderGroupThreadStrip() {}, renderMessagesFromStorage() {}, updateSessionLabel() {},
     abortAttachedGroupTurn() {}, abortBackgroundGroupTurn() {}, resetActiveGroupTypingIndicator() {},
     setBotModeView() {}, loadSessions: async () => {}, scheduleRosterRetry() {},
@@ -270,9 +270,24 @@ test('the source is recorded where each roster is loaded and cleared where it is
   const loader = loadSource.slice(loadSource.indexOf('async function loadProfiles('));
   assert.match(loader, /botModeRosterSource = 'dashboard';/);
   assert.match(loader, /botModeRosterSource = '';/);
-  assert.match(source, /botModeRoster = \[\];\s*botModeRosterSource = '';\s*renderBotModeRoster\(\);/);
+  assert.doesNotMatch(source, /settings\.botModeEnabled !== true/, 'Bot Mode is always on, so no switch drops the roster');
   // The Remote API branch runs before any dashboard code and never discovers one.
   const remoteBranch = loader.slice(loader.indexOf('if (isRemoteMode() && !isRemoteWsMode() && !viaAccountRemote) {'), loader.indexOf('try {\n    // The unified gateway'));
   assert.match(remoteBranch, /if \(hermesGatewayKey\(\)\) \{\s*const served = await loadProfilesFromGatewayRoutes\(/);
   assert.doesNotMatch(remoteBranch, /ensureDesktopDashboardUrl|ensureProfileWsConnection|connectProfileViaGatewayTicket|localDashboardUrl/);
+});
+
+test('a signed-in remote dashboard lists every agent over its own socket, never from this machine or the login page', async () => {
+  const { context, seen } = rosterHarness({ mode: 'remote-dashboard', key: '' });
+  const asked = [];
+  context.ensureProfileWsConnection = async () => ({
+    baseUrl: REMOTE,
+    client: { request: async (method) => { asked.push(method); return { profiles: [{ name: 'default' }, { name: 'scout' }] }; } },
+  });
+  const result = await context.run({ quiet: true });
+  assert.equal(result.status, 'ready');
+  assert.deepEqual(context.availableProfiles.map((row) => row.name), ['default', 'scout']);
+  assert.deepEqual(asked, ['profiles.list']);
+  assert.equal(seen.rosterCalls.length, 0);
+  assert.equal(seen.loopback.length, 0);
 });

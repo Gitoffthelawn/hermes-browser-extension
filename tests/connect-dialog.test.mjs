@@ -4,6 +4,9 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 
+import { createConnectForm } from '../extension/lib/connect-form.mjs';
+import { CONNECT_PLACES } from '../extension/lib/connect-route.mjs';
+
 const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const html = read('extension/sidepanel.html');
 const css = read('extension/sidepanel.css');
@@ -23,7 +26,8 @@ test('Connect to Hermes is a dismissible pop-up, not a card in the chat', () => 
   assert.ok(panel.querySelector('#manualSettingsButton'), 'manual setup stays');
   assert.ok(panel.querySelector('#connectStatus'));
   assert.equal(panel.querySelector('[data-i18n="ui.public.setup"]'), null, 'no PUBLIC SETUP eyebrow');
-  assert.equal(panel.querySelectorAll('ol > li').length, 3, 'the same steps, tightened');
+  assert.deepEqual([...panel.querySelectorAll('[data-connect-place]')].map((button) => button.getAttribute('data-connect-place')), ['local', 'remote', 'cloud'], 'it asks where Hermes runs');
+  assert.ok(panel.querySelector('#connectKeyField').hasAttribute('hidden'), 'a key is asked for only when that Hermes needs one');
   assert.notEqual(panel.parentElement.id, 'messages');
 });
 
@@ -54,7 +58,7 @@ test('a send while unpaired opens the pop-up instead of focusing a hidden button
 });
 
 test('the startup dock and Manual setup keep their own way to connect', () => {
-  assert.match(js, /els\.startupConnectButton\?\.addEventListener\('click', \(\) => \{\s*connectToHermes\(\)/);
+  assert.match(js, /els\.startupConnectButton\?\.addEventListener\('click', startConnect\)/);
   assert.match(js, /els\.manualSettingsButton\.addEventListener\('click', openSettingsDialog\)/);
 });
 
@@ -67,11 +71,11 @@ function dialogFunctions() {
   return ['connectDialogShowing', 'renderConnectDialog', 'connectDialogEditableFocus', 'connectDialogCoveredByModal', 'focusConnectDialogWhenIdle'].map(grab).join('\n');
 }
 
-function dialogHarness({ active, dismissed = false, hidden = false, bodyClasses = [], modals = [] }) {
+function dialogHarness({ active, dismissed = false, hidden = false, bodyClasses = [], modals = [], askedFor = false }) {
   const focused = [];
   const connectButton = { focus: (options) => focused.push(['connect', options?.preventScroll]) };
   const els = {
-    connectPanel: { hidden, classList: { toggle() {} }, contains: (node) => node === connectButton },
+    connectPanel: { hidden, classList: { toggle() {}, contains: (name) => askedFor && name === 'is-asked-for' }, contains: (node) => node === connectButton },
     connectButton,
     onboardingFlow: { hidden: true },
   };
@@ -110,11 +114,12 @@ test('the focus move never happens when the pop-up is not actually showing', () 
   assert.deepEqual(dialogHarness({ active: 'body', hidden: true }).focused, []);
   assert.deepEqual(dialogHarness({ active: 'body', bodyClasses: ['onboarding-active'] }).focused, [], 'not under setup');
   assert.deepEqual(dialogHarness({ active: 'body', bodyClasses: ['startup-active'] }).focused, [], 'not under the startup screen');
+  assert.deepEqual(dialogHarness({ active: 'body', bodyClasses: ['startup-active'], askedFor: true }).focused, [['connect', true]], 'a press on Connect opens it over the startup screen');
 });
 
 test('the observer that brings the pop-up back calls the idle-focus helper; explicit opens still focus unconditionally', () => {
   const bind = js.match(/function bindConnectDialog\(\) \{[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(bind, /if \(nowNeeded && !needed\) \{\s*connectDialogDismissed = false;\s*renderConnectDialog\(\);\s*focusConnectDialogWhenIdle\(\);\s*\}/);
+  assert.match(bind, /if \(nowNeeded && !needed\) \{\s*connectDialogDismissed = false;\s*renderConnectDialog\(\);\s*if \(!els\.connectPanel\.contains\(document\.activeElement\)\) prepareConnectForm\(\);\s*focusConnectDialogWhenIdle\(\);\s*\}/);
   const open = js.match(/function openConnectDialog\(\) \{[\s\S]*?\n\}/)?.[0] || '';
   assert.match(open, /els\.connectButton\?\.focus\(\{ preventScroll: true \}\);/, 'a press on Connect first, a send or New session still moves focus in');
 });
@@ -132,4 +137,96 @@ test('an open Settings dialog or other modal keeps the focus: the returning pop-
   assert.deepEqual(after([modal({ hidden: false, getAttribute: (name) => (name === 'aria-hidden' ? 'true' : null) })]), [['connect', true]]);
   assert.deepEqual(after([]), [['connect', true]], 'no modal: it takes focus as before');
   assert.match(js, /querySelectorAll\?\.\('\[role="dialog"\]\[aria-modal="true"\], dialog\[open\]'\)/, 'every aria-modal dialog and an open native dialog');
+});
+
+function droppedConnectionHarness({ focusComposer = false } = {}) {
+  const { document, window } = parseHTML(html);
+  const panel = document.getElementById('connectPanel');
+  const composer = document.createElement('textarea');
+  document.body.append(composer);
+  let active = document.body;
+  const focused = [];
+  Object.defineProperty(document, 'activeElement', { configurable: true, get: () => active });
+  composer.focus = () => { active = composer; };
+  document.getElementById('connectButton').focus = () => { focused.push('connect'); };
+  let observerCallback = null;
+  const calls = { press: 0, places: [], lookups: 0 };
+  const grab = (name) => {
+    const start = js.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    return js.slice(start, js.indexOf('\n}\n', start) + 3);
+  };
+  const names = ['bindConnectDialog', 'getConnectForm', 'updateConnectForm', 'prepareConnectForm', 'renderConnectDialog',
+    'connectDialogShowing', 'connectDialogEditableFocus', 'connectDialogCoveredByModal', 'focusConnectDialogWhenIdle', 'dismissConnectDialog', 'openConnectDialog'];
+  const context = {
+    document,
+    navigator: { clipboard: { writeText: async () => {} } },
+    MutationObserver: class { constructor(callback) { observerCallback = callback; } observe() {} },
+    els: {
+      connectPanel: panel,
+      connectPanelCloseButton: document.getElementById('connectPanelCloseButton'),
+      connectButton: document.getElementById('connectButton'),
+      sendButton: null,
+      inlineSendButton: null,
+      onboardingFlow: { hidden: true },
+      input: composer,
+    },
+    settings: { connectionMode: 'local', gatewayUrl: '' },
+    CONNECT_PLACES,
+    createConnectForm,
+    t: (key) => key,
+    normalizeConnectionMode: (mode) => mode,
+    isConnected: () => false,
+    isRemoteWsMode: () => false,
+    accountSigningIn: false,
+    onboardingFlow: null,
+    connectDialogDismissed: false,
+    connectDialogReturnFocus: null,
+    chooseConnectPlace: (place) => { calls.places.push(place); },
+    pressConnect: () => { calls.press += 1; },
+    lookForHermes: async () => { calls.lookups += 1; },
+  };
+  vm.createContext(context);
+  vm.runInContext(`let connectForm = null;\nlet connectFormState = { place: CONNECT_PLACES.LOCAL, step: '', address: '', found: null, busy: false, problem: '', detail: '' };\nlet connectLookup = 0;\n${names.map(grab).join('\n')}\nbindConnectDialog();`, context);
+  if (focusComposer) composer.focus();
+  panel.hidden = false;
+  observerCallback?.([]);
+  const reopen = (inside) => {
+    panel.hidden = true;
+    observerCallback?.([]);
+    if (inside) active = inside;
+    panel.hidden = false;
+    observerCallback?.([]);
+  };
+  return { reopen, document, window, panel, composer, calls, focused };
+}
+
+test('a pop-up brought back by a dropped connection answers its button, the three places and Enter', () => {
+  const { document, window, panel, calls } = droppedConnectionHarness();
+  assert.equal(calls.lookups, 1, 'it looks for Hermes on this computer, as an opened pop-up does');
+  document.getElementById('connectButton').dispatchEvent(new window.Event('click'));
+  assert.equal(calls.press, 1, 'Connect to Hermes answers');
+  for (const button of panel.querySelectorAll('[data-connect-place]')) button.dispatchEvent(new window.Event('click'));
+  assert.deepEqual(calls.places, ['local', 'remote', 'cloud'], 'every place choice answers');
+  const enter = new window.Event('keydown');
+  Object.assign(enter, { key: 'Enter', isComposing: false, preventDefault() {} });
+  document.getElementById('connectAddressInput').dispatchEvent(enter);
+  assert.equal(calls.press, 2, 'Enter in the address box connects');
+});
+
+test('a pop-up brought back by a dropped connection leaves the chat box its focus and a typed address alone', () => {
+  const typing = droppedConnectionHarness({ focusComposer: true });
+  assert.equal(typing.document.activeElement, typing.composer, 'the chat box keeps the keys');
+  assert.deepEqual(typing.focused, [], 'the pop-up does not take focus from the chat box');
+  assert.deepEqual(droppedConnectionHarness().focused, ['connect'], 'with nothing focused, the pop-up takes the keys');
+  const { document, reopen, calls } = droppedConnectionHarness();
+  const address = document.getElementById('connectAddressInput');
+  address.value = 'http://example-host:8642';
+  address.dispatchEvent(new (address.ownerDocument.defaultView.Event)('input'));
+  reopen(address);
+  assert.equal(address.value, 'http://example-host:8642', 'an address someone is typing stays');
+  assert.equal(calls.lookups, 1, 'and the form is not reset under them');
+  const typedJs = js.match(/function bindConnectDialog\(\) \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(typedJs, /if \(!els\.connectPanel\.contains\(document\.activeElement\)\) prepareConnectForm\(\);/, 'the form is reset only when nobody is in it');
+  assert.match(typedJs, /if \(nowNeeded && !needed\)/, 'only when the pop-up comes back, never while it is open');
 });

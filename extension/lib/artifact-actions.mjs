@@ -43,6 +43,37 @@ const EXTENSION_SPECS = Object.freeze({
   tsv: { kind: 'csv', mime: 'text/tab-separated-values' },
   json: { kind: 'json', mime: 'application/json' },
   jsonl: { kind: 'json', mime: 'application/x-ndjson' },
+  py: { kind: 'code', mime: 'text/plain' },
+  js: { kind: 'code', mime: 'text/plain' },
+  mjs: { kind: 'code', mime: 'text/plain' },
+  cjs: { kind: 'code', mime: 'text/plain' },
+  ts: { kind: 'code', mime: 'text/plain' },
+  tsx: { kind: 'code', mime: 'text/plain' },
+  jsx: { kind: 'code', mime: 'text/plain' },
+  css: { kind: 'code', mime: 'text/plain' },
+  scss: { kind: 'code', mime: 'text/plain' },
+  sh: { kind: 'code', mime: 'text/plain' },
+  bash: { kind: 'code', mime: 'text/plain' },
+  zsh: { kind: 'code', mime: 'text/plain' },
+  ps1: { kind: 'code', mime: 'text/plain' },
+  toml: { kind: 'code', mime: 'text/plain' },
+  ini: { kind: 'code', mime: 'text/plain' },
+  sql: { kind: 'code', mime: 'text/plain' },
+  rs: { kind: 'code', mime: 'text/plain' },
+  go: { kind: 'code', mime: 'text/plain' },
+  java: { kind: 'code', mime: 'text/plain' },
+  kt: { kind: 'code', mime: 'text/plain' },
+  swift: { kind: 'code', mime: 'text/plain' },
+  c: { kind: 'code', mime: 'text/plain' },
+  h: { kind: 'code', mime: 'text/plain' },
+  cpp: { kind: 'code', mime: 'text/plain' },
+  hpp: { kind: 'code', mime: 'text/plain' },
+  cs: { kind: 'code', mime: 'text/plain' },
+  rb: { kind: 'code', mime: 'text/plain' },
+  php: { kind: 'code', mime: 'text/plain' },
+  lua: { kind: 'code', mime: 'text/plain' },
+  diff: { kind: 'code', mime: 'text/plain' },
+  patch: { kind: 'code', mime: 'text/plain' },
   md: { kind: 'markdown', mime: 'text/markdown' },
   markdown: { kind: 'markdown', mime: 'text/markdown' },
   xlsx: { kind: 'sheet', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
@@ -86,13 +117,14 @@ const EXTENSION_SPECS = Object.freeze({
   dmg: { kind: 'binary', mime: 'application/octet-stream' },
 });
 
-const VIEWABLE_KINDS = Object.freeze(new Set(['pdf', 'html', 'image', 'text', 'csv', 'json', 'markdown', 'video', 'audio']));
+const VIEWABLE_KINDS = Object.freeze(new Set(['pdf', 'html', 'image', 'text', 'code', 'csv', 'json', 'markdown', 'video', 'audio']));
 
 const KIND_BADGES = Object.freeze({
   pdf: 'PDF',
   html: 'HTML',
   image: 'IMG',
   text: 'TXT',
+  code: 'CODE',
   csv: 'CSV',
   json: 'JSON',
   markdown: 'MD',
@@ -115,6 +147,7 @@ const KIND_FAMILIES = Object.freeze({
   pdf: 'document',
   html: 'document',
   text: 'document',
+  code: 'document',
   markdown: 'document',
   json: 'document',
   document: 'document',
@@ -175,10 +208,11 @@ export function artifactOpenOnComputerPolicy(pathRef) {
   return { blocked: !extension || EXECUTABLE_ARTIFACT_EXTENSIONS.has(extension), name, extension };
 }
 
-export const ARTIFACT_ACTION_IDS = Object.freeze(['open', 'open-on-computer', 'save']);
+export const ARTIFACT_ACTION_IDS = Object.freeze(['preview', 'open', 'open-on-computer', 'save']);
 
 const ARTIFACT_ACTION_LABELS = Object.freeze({
-  open: 'Open',
+  preview: 'Preview',
+  open: 'Open in new tab',
   'open-on-computer': 'Open on computer',
   save: 'Save',
 });
@@ -194,6 +228,8 @@ const FAILURE_NOTICES = Object.freeze({
   'aborted': 'Reading this file was interrupted.',
   'empty-file': 'The file is empty.',
   'object-url-unavailable': 'This browser could not prepare the file for opening.',
+  'file-too-large': 'This file is too large to preview in the panel.',
+  'stream-unavailable': 'This browser could not read the file in parts, so a file this large was not loaded.',
 });
 
 function cleanSource(value = '') {
@@ -255,6 +291,23 @@ export function artifactKindForExtension(extension = '') {
 export function artifactMimeForExtension(extension = '') {
   const key = String(extension || '').toLowerCase().replace(/^\./, '');
   return EXTENSION_SPECS[key]?.mime || 'application/octet-stream';
+}
+
+const PREVIEW_MODES = Object.freeze({
+  markdown: 'markdown',
+  pdf: 'pdf',
+  html: 'page',
+  image: 'image',
+  video: 'media',
+  audio: 'media',
+  text: 'text',
+  code: 'text',
+  csv: 'text',
+  json: 'json',
+});
+
+export function artifactPreviewMode(kind = '') {
+  return PREVIEW_MODES[String(kind || '')] || 'details';
 }
 
 /**
@@ -383,7 +436,7 @@ export function artifactActionPlan(pathRef, { readable = null, reason = '' } = {
   const readableState = readable === true ? true : readable === false ? false : null;
   const blocked = readableState === false;
   const notice = blocked ? artifactFailureNotice(reason) : '';
-  const actions = [];
+  const actions = [actionEntry('preview', !blocked, blocked ? notice : '')];
   if (descriptor.viewable) {
     actions.push(actionEntry('open', !blocked, blocked ? notice : ''));
   }
@@ -429,22 +482,35 @@ function secondPathRootTokenIndex(value = '') {
   return -1;
 }
 
+function pathWords(text = '') {
+  return Array.from(text.matchAll(/[^ \t]+/g), (match) => ({ start: match.index, end: match.index + match[0].length }));
+}
+
 // Walk back from the end of the region until the text ends with a recognised
 // artifact extension, dropping a few trailing prose words on the way.
 function extensionSuffixCandidate(value = '') {
   let text = stripTrailingPunctuation(value);
   if (!text) return '';
   const cut = secondPathRootTokenIndex(text);
-  if (cut > 0) text = stripTrailingPunctuation(text.split(/[ \t]+/).slice(0, cut).join(' '));
+  if (cut > 0) text = stripTrailingPunctuation(text.slice(0, pathWords(text)[cut - 1].end));
   if (!text) return '';
   if (hasKnownArtifactExtension(text)) return text;
-  const tokens = text.split(/[ \t]+/);
-  for (let drop = 1; drop <= MAX_TRAILING_WORDS && drop < tokens.length; drop += 1) {
-    const candidate = stripTrailingPunctuation(tokens.slice(0, tokens.length - drop).join(' '));
+  const words = pathWords(text);
+  for (let drop = 1; drop <= MAX_TRAILING_WORDS && drop < words.length; drop += 1) {
+    const candidate = stripTrailingPunctuation(text.slice(0, words[words.length - 1 - drop].end));
     if (!candidate) return '';
     if (hasKnownArtifactExtension(candidate)) return candidate;
   }
-  return '';
+  if (cut <= 0) return '';
+  let found = '';
+  for (let keep = 0; keep < words.length - 1; keep += 1) {
+    const word = text.slice(words[keep].start, words[keep].end);
+    if (!hasKnownArtifactExtension(stripTrailingPunctuation(word))) continue;
+    const candidate = stripTrailingPunctuation(text.slice(0, words[keep].end));
+    if (found) return '';
+    found = candidate;
+  }
+  return found;
 }
 
 function candidateStartIsPathRoot(text = '', index = 0) {

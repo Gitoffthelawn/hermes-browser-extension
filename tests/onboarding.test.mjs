@@ -44,6 +44,7 @@ function mountFlow(overrides = {}) {
     translate: (key, values) => (values ? `${key}:${JSON.stringify(values)}` : key),
     getState: () => state,
     renderReply: (style, text) => `<div data-rendered-style="${style}">${text.replace(/</g, '&lt;')}</div>`,
+    onSelectLook: (look) => { state.panelStyle = look; calls.push(['look', look]); },
     onSelectTheme: (theme) => { state.theme = theme; calls.push(['theme', theme]); },
     onSelectMode: (mode) => { state.colorMode = mode; state.resolvedMode = mode === 'system' ? 'light' : mode; calls.push(['mode', mode]); },
     onSelectFont: (font) => { state.fontProfile = font; calls.push(['font', font]); },
@@ -72,7 +73,7 @@ test('presentation preferences normalize and keep other settings', () => {
   assert.equal(normalizeResponseStyle('markdown'), 'rich');
   assert.equal(normalizeMessageLayout('user-bubble'), 'user-bubble');
   assert.equal(normalizeMessageLayout('left'), 'bubbles');
-  assert.deepEqual(responsePresentationFromSettings({}), { responseStyle: 'rich', messageLayout: 'bubbles' });
+  assert.deepEqual(responsePresentationFromSettings({}), { responseStyle: 'rich', messageLayout: 'bubbles', contextReceipt: 'off' });
   const next = withResponsePresentationUpdate({ appearanceTheme: 'mono', responseStyle: 'rich' }, { responseStyle: 'plain' });
   assert.deepEqual(next, { appearanceTheme: 'mono', responseStyle: 'plain' });
   assert.equal(withResponsePresentationUpdate({}, { messageLayout: '<script>' }).messageLayout, 'bubbles');
@@ -92,9 +93,9 @@ test('response style system notes: rich and vivid add nothing (Vivid rides in ea
   assert.match(responseStyleInstructions('plain'), /no Markdown/);
 });
 
-test('setup walks language, theme, font, style, layout and Connect last, applying each choice live', async () => {
+test('setup walks language, look, theme, font, style, layout and Connect last, applying each choice live', async () => {
   const { host, flow, calls, window } = mountFlow();
-  assert.deepEqual(ONBOARDING_STEPS, ['language', 'theme', 'font', 'style', 'layout', 'connect']);
+  assert.deepEqual(ONBOARDING_STEPS, ['language', 'look', 'theme', 'font', 'style', 'layout', 'connect']);
   assert.equal(host.hidden, true);
   flow.open({ step: 'language' });
   assert.equal(host.hidden, false);
@@ -106,6 +107,14 @@ test('setup walks language, theme, font, style, layout and Connect last, applyin
   assert.equal(host.querySelector('[data-onboarding-next]').textContent.trim(), '');
   assert.ok(host.querySelector('.onboarding-nav .onboarding-progress'), 'the progress sits between Back and Next');
   assert.ok(host.querySelector('[data-onboarding-skip]'), 'Skip on every step');
+
+  click(host.querySelector('[data-onboarding-next]'), window);
+  assert.equal(flow.step, 'look');
+  assert.equal(host.querySelector('[data-onboarding-back]').hidden, false);
+  assert.equal(host.querySelector('[data-onboarding-look="new"]').getAttribute('aria-checked'), 'true', 'the new look is picked until another is chosen');
+  click(host.querySelector('[data-onboarding-look="classic"]'), window);
+  assert.deepEqual(calls.at(-1), ['look', 'classic']);
+  assert.equal(host.querySelector('[data-onboarding-look="classic"]').getAttribute('aria-checked'), 'true');
 
   click(host.querySelector('[data-onboarding-next]'), window);
   assert.equal(flow.step, 'theme');
@@ -167,7 +176,7 @@ test('an already paired panel skips the Connect step', async () => {
   const { host, flow, calls, window, state } = mountFlow();
   state.connection = { connected: true };
   flow.open({ includeConnect: false });
-  assert.deepEqual(flow.steps, ['language', 'theme', 'font', 'style', 'layout']);
+  assert.deepEqual(flow.steps, ['language', 'look', 'theme', 'font', 'style', 'layout']);
   assert.deepEqual(onboardingSteps({ includeConnect: false }), flow.steps);
   flow.open({ step: 'layout', includeConnect: false });
   assert.equal(host.querySelector('[data-onboarding-next]').getAttribute('aria-label'), 'onboarding.start');
@@ -336,7 +345,7 @@ test('setup fills the panel after the startup screen settles, with no chat chrom
   const open = js.match(/function openOnboarding\([\s\S]*?\n\}/)?.[0] || '';
   assert.match(open, /includeConnect = !isConnected\(\)/, 'a paired panel, or a rerun from Settings once paired, skips Connect');
   assert.match(open, /getBoundingClientRect/, 'the logo flies up from the startup screen');
-  assert.match(js, /onConnect: \(\) => \{\s*connectToHermes\(\)/, 'the Connect step pairs through the same code as the pop-up');
+  assert.match(js, /onConnect: startConnect,/, 'the Connect step opens the same window as the startup screen');
   assert.match(js, /onManualSetup: \(\) => openSettingsDialog\(\{ pane: 'connections', field: 'apiKeyInput' \}\)/, 'Manual setup opens Settings > Connections at the API key field');
 });
 
@@ -488,10 +497,15 @@ function sidepanelFunction(name) {
 
 test('the panel never opens Settings over setup after a failed Connect, and opens it on its own everywhere else', async () => {
   const vm = await import('node:vm');
-  const run = (flowOpen) => {
+  const run = (flowOpen, { asking = false, found = null } = {}) => {
     const opened = [];
     const renders = [];
+    const changes = [];
     const context = {
+      CONNECT_STEPS: { KEY: 'key' },
+      connectFormState: { step: 'not-found', found },
+      connectDialogShowing: () => asking,
+      updateConnectForm: (change) => changes.push(change),
       onboardingConnectFailure: '',
       onboardingFlow: { isOpen: flowOpen, render: () => renders.push('render') },
       openSettingsDialog: (arg) => opened.push(arg),
@@ -499,7 +513,7 @@ test('the panel never opens Settings over setup after a failed Connect, and open
     vm.createContext(context);
     vm.runInContext(sidepanelFunction('offerManualSetup'), context);
     vm.runInContext("offerManualSetup('The reason.')", context);
-    return { opened, renders, failure: vm.runInContext('onboardingConnectFailure', context) };
+    return { opened, renders, changes, failure: vm.runInContext('onboardingConnectFailure', context) };
   };
   const inSetup = run(true);
   assert.deepEqual(inSetup.opened, [], 'setup stays on top');
@@ -508,6 +522,9 @@ test('the panel never opens Settings over setup after a failed Connect, and open
   const outside = run(false);
   assert.deepEqual(JSON.parse(JSON.stringify(outside.opened)), [{ pane: 'connections', field: 'apiKeyInput' }], 'the pop-up path opens Settings > Connections at the API key field');
   assert.equal(outside.failure, '');
+  const asking = run(false, { asking: true, found: { apiUrl: 'http://127.0.0.1:8642' } });
+  assert.deepEqual(asking.opened, [], 'the Connect window stays open');
+  assert.deepEqual(JSON.parse(JSON.stringify(asking.changes)), [{ step: 'key', busy: false }], 'and asks for the key right there');
 });
 
 test('connectApiWithPairing routes all three manual-setup exits through offerManualSetup and clears an old failure first', () => {
@@ -527,6 +544,7 @@ test("setup's Connect step is told about a failure and shows the reason, but nev
       settings: { appearanceTheme: 'nous', colorMode: 'dark', fontProfile: 'signature' },
       els: { connectButton: { disabled: false, textContent: 'Connect to Hermes' }, connectStatus: { textContent: 'The pop-up line.' } },
       onboardingConnectFailure: '',
+      currentPanelStyle: 'new',
       onboardingLanguageState: () => ({}),
       onboardingWelcomeState: () => ({}),
       ...patch,
